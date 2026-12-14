@@ -98,6 +98,8 @@ Tu travailles sur UNE SEULE étape à la fois. À la fin de chaque étape :
 - Quand une étape est validée, coche-la dans la liste ci-dessous.
 
 ## Étapes
+
+> **Où on en est (14/12/2026)** : étapes 0 à 4 validées. Déjà faits mais en attente de validation : tsunami (étape 5), éruption volcanique (étape 7, faite en avance) et une partie de l'étape 9/11 (partie infinie : vagues + accalmie, retour après 10 s, panneaux EN VIE / RECORDS, « NOUVEAU RECORD ! »). Prochaine action : obtenir le retour sur la partie infinie, puis valider l'étape 5.
 - [x] 0. Plan des fichiers + installation du projet (aucun visuel)
 - [x] 1. L'île seule : terrain lisse, mer animée, palmiers, lumière, caméra 9:16
 - [x] 2. Un perso lisse avec son pseudo au-dessus (un seul modèle, bien fini)
