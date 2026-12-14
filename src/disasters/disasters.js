@@ -15,7 +15,8 @@ export function createDisasters({ scene, players, banner }) {
   let lastCount = -1;
   let count = 0; // catastrophes déjà passées dans la vague en cours (la difficulté monte)
   let calmEnd = 0;
-
+  let waiting = null; // pas assez de joueurs : nombre de joueurs en vie (null = la partie tourne)
+  let waitShown = '';  // texte du bandeau d'attente affiché
   // Réglages de la n-ième catastrophe (n = 0 pour la première)
   function difficulty(n) {
     const d = {};
@@ -43,6 +44,14 @@ export function createDisasters({ scene, players, banner }) {
 
     if (state === 'idle') {
       u.uWarn.value = Math.max(0, u.uWarn.value - dt * 2);
+      if (waiting !== null && !force) {
+        // En attente de joueurs : la prochaine catastrophe est repoussée, bandeau d'invitation
+        nextAt += dt;
+        const info = `${waiting}/${CONFIG.minPlayers} · Écris pour rejoindre l'île !`;
+        if (info !== waitShown || !banner.visible) { banner.show('EN ATTENTE', info, '#7dffa8'); waitShown = info; }
+        return;
+      }
+      if (waitShown) { banner.hide(); waitShown = ''; } // assez de monde : la partie reprend
       if (force || t >= nextAt) { force = false; announce(t); }
     } else if (state === 'warning') {
       u.uWarn.value = Math.min(1, u.uWarn.value + dt * 3);
@@ -86,6 +95,8 @@ export function createDisasters({ scene, players, banner }) {
 
   return {
     update,
+    // Nombre de joueurs en vie : sous CONFIG.minPlayers, plus de nouvelle catastrophe (celle en cours finit)
+    setPlayers(n) { waiting = n < CONFIG.minPlayers ? n : null; },
     // Touche D du simulateur : déclenche une catastrophe tout de suite (même pendant l'accalmie)
     force() {
       if (state === 'calm') { count = 0; state = 'idle'; }

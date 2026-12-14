@@ -2,7 +2,8 @@
 # Style : stylisé LISSE (smooth shading, dégradés de couleurs), pas de facettes visibles.
 # Lancement (sans ouvrir Blender) :
 #   "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --background --factory-startup --python tools/blender/build_models.py
-# Ajouter -- --volcan pour le volcan seul (puis --blend pour une copie éditable), -- --palmier pour le palmier seul.
+# Ajouter -- --volcan pour le volcan seul (puis --blend pour une copie éditable), -- --palmier pour le palmier seul,
+# -- --requin pour le requin seul (ajouter --apercu pour ses images de contrôle dans preview/).
 #
 # Convention : les coordonnées sont écrites comme dans Three.js (Y vers le haut)
 # puis converties pour Blender (Z vers le haut) avec B().
@@ -872,13 +873,339 @@ def build_perso():
         bpy.ops.render.render(write_still=True)
 
 
+# ---------------------------------------------------------------- Requin
+def build_shark():
+    """Requin de dessin animé, lisible de loin sur un téléphone : dos bleu soutenu, ventre blanc,
+    grande gueule rouge pleine de dents, yeux méchants sous des sourcils froncés, aileron entaillé.
+    Nez vers +Z, comme dans le jeu. Deux objets :
+      'corps'    : corps, nageoires, yeux, dents du haut (le jeu fait onduler la queue en code)
+      'machoire' : mâchoire du bas et ses dents, pivot sur la charnière (le jeu l'ouvre autour de X)."""
+    reset()
+    root = empty('requin')
+    Z0, Z1 = -1.18, 1.14            # bout du pédoncule (devant la queue), bout du museau
+    YM, ZH, ZC = -.12, .42, .97     # ligne de la gueule, charnière de la mâchoire, menton
+    NA = 48                         # sommets autour du corps (multiple de 4 : flancs symétriques)
+    # Couleurs vives : l'éclairage du jeu (tone mapping ACES) assombrit beaucoup les bleus foncés
+    back, side, belly = lin('#2f74d8'), lin('#4fa8f7'), lin('#f4f8fc')
+    fin_tip = lin('#2159b0')
+    palate, throat = lin('#a3142f'), lin('#4a0615')
+    tongue, tongue_edge = lin('#ef6a80'), lin('#b3203b')
+    tooth, gum = lin('#ffffff'), lin('#f3e6cf')
+    ink, brow, gill = lin('#0a0d16'), lin('#0d2244'), lin('#1b4d93')
+    white = lin('#ffffff')
+    parts = {'corps': ([], [], []), 'machoire': ([], [], [])}
+
+    def grid(name, rings, colors):
+        """Relie des anneaux fermés successifs (un anneau d'un seul point = pôle)."""
+        verts, faces, cols = parts[name]
+        prev = None
+        for ring, ring_cols in zip(rings, colors):
+            idx = list(range(len(verts), len(verts) + len(ring)))
+            verts.extend(ring)
+            cols.extend(ring_cols)
+            if prev:
+                n = max(len(prev), len(idx))
+                for j in range(n):
+                    k = (j + 1) % n
+                    if len(prev) == 1:
+                        faces.append((prev[0], idx[j], idx[k]))
+                    elif len(idx) == 1:
+                        faces.append((prev[j], idx[0], prev[k]))
+                    else:
+                        faces.append((prev[j], idx[j], idx[k], prev[k]))
+            prev = idx
+
+    # --- Forme du corps : coupe elliptique (plus bombée sur le dos que sous le ventre)
+    def section(z):
+        """Demi-largeur, demi-hauteurs dessus / dessous et centre (y) de la coupe en z."""
+        t = max(0.0, (.45 - z) / (.45 - Z0))                  # 0 au milieu -> 1 au bout de la queue
+        u = min(1.0, max(0.0, (z - .45) / (Z1 - .45)))        # 0 au milieu -> 1 au bout du museau
+        k = (1 - .86 * t ** 1.7) * math.sqrt(max(0.0, 1 - u * u))
+        return .48 * k, .43 * k, .36 * k, .06 * t - .07 * smooth(.55, Z1, z)
+
+    def surf(z, a):
+        rx, ryt, ryb, cy = section(z)
+        return Vector((rx * math.cos(a), cy + (ryt if math.sin(a) > 0 else ryb) * math.sin(a), z))
+
+    def normal(z, a):
+        e = 1e-3
+        n = (surf(z, a + e) - surf(z, a - e)).cross(surf(z + e, a) - surf(z - e, a)).normalized()
+        return n if n.dot(Vector((math.cos(a), math.sin(a), 0))) > 0 else -n
+
+    def skin(z, a):
+        """Dos bleu foncé, flancs bleu vif, ventre blanc. La limite ventre / flanc tombe entre deux
+        rangées de sommets (-7,5° et -15°) : un trait net tout le long du corps, sans dents de scie."""
+        s = math.sin(a)
+        return mix(belly, mix(side, back, smooth(-.1, .85, s)), smooth(-.21, -.19, s))
+
+    def lip(z):
+        """Demi-largeur du corps sur la ligne de la gueule."""
+        rx, _, ryb, cy = section(z)
+        return rx * math.sqrt(max(0.0, 1 - ((YM - cy) / max(ryb, 1e-3)) ** 2))
+
+    # --- Corps, du bout de la queue au museau. Dans la gueule, le dessous est rabattu sur la
+    # ligne de la gueule (palais rouge) ; la mâchoire, objet à part, comble le reste.
+    zs = [Z0 + (.9 - Z0) * i / 96 for i in range(97)]
+    zs += [.9 + (Z1 - .9) * math.sin(math.pi / 2 * i / 12) for i in range(1, 12)]
+    zs = sorted([z for z in zs if abs(z - ZH) > .015] + [ZH, ZH + .01])
+    rings, cols = [[Vector((0, section(Z0)[3], Z0 - .03))]], [[back]]
+    for z in zs:
+        k = 1 - smooth(.88, 1.02, z) if z > ZH else 0.0
+        red = k * (1 - smooth(ZC - .08, ZC, z))     # le palais n'est rouge que là où la mâchoire le couvre
+        ring, rc = [], []
+        for j in range(NA):
+            a = math.tau * j / NA
+            p, c = surf(z, a), skin(z, a)
+            if p.y < YM and k > 0:
+                p.y += (YM - p.y) * k
+                c = mix(c, mix(throat, palate, smooth(ZH, ZH + .3, z)), red)
+            ring.append(p)
+            rc.append(c)
+        rings.append(ring)
+        cols.append(rc)
+    rings.append([Vector((0, section(Z1)[3], Z1))])
+    cols.append([back])
+    grid('corps', rings, cols)
+
+    def ellipsoid(name, c, ax, ay, az, color, nu=18, nv=10):
+        rings, cols = [], []
+        for i in range(nv + 1):
+            th = math.pi * i / nv
+            n = nu if 0 < i < nv else 1
+            ring = [c + ax * (math.sin(th) * math.cos(math.tau * j / n))
+                    + ay * (math.sin(th) * math.sin(math.tau * j / n)) + az * math.cos(th) for j in range(n)]
+            rings.append(ring)
+            cols.append([color(p) for p in ring] if callable(color) else [color] * n)
+        grid(name, rings, cols)
+
+    # Fond de la gorge : visible quand la gueule s'ouvre, caché dans la mâchoire sinon
+    ellipsoid('corps', Vector((0, YM - .02, ZH + .08)), Vector((.27, 0, 0)), Vector((0, .17, 0)),
+              Vector((0, 0, .2)), throat)
+
+    # --- Dents : triangles blancs aplatis le long d'un U, plus grandes devant
+    def tooth_at(name, base, down, along, length, width):
+        across = down.cross(along).normalized()
+        def ring(c, r):
+            return [c + along * (r * math.cos(math.tau * j / 6)) + across * (r * .42 * math.sin(math.tau * j / 6))
+                    for j in range(6)]
+        grid(name, [[base - down * width * .4], ring(base, width), ring(base + down * length * .5, width * .55),
+                    [base + down * length]], [[gum], [gum] * 6, [tooth] * 6, [tooth]])
+
+    def tooth_row(name, zc, A, Bz, phi_max, count, y, down, l_front, l_back):
+        for i in range(count):
+            phi = phi_max * (2 * i / (count - 1) - 1)
+            pos = Vector((A * math.sin(phi), y, zc + Bz * math.cos(phi)))
+            along = Vector((A * math.cos(phi), 0, -Bz * math.sin(phi))).normalized()
+            tooth_at(name, pos, down, along, l_back + (l_front - l_back) * (1 - abs(phi) / phi_max), .042)
+
+    tooth_row('corps', ZH + .13, .36, .38, math.radians(105), 15, YM + .012, Vector((0, -1, 0)), .12, .075)
+
+    # --- Mâchoire du bas : même coupe que le corps sous la ligne de la gueule, langue rose dessus,
+    # menton arrondi. Les sommets du dessus sont répartis sur la largeur de la gueule (pas de pli).
+    jr, jc = [], []
+    rx0, _, ryb0, cy0 = section(ZH)
+    jr.append([Vector((0, (YM + cy0 - ryb0) / 2, ZH - .004))])
+    jc.append([belly])
+    for i in range(41):
+        z = ZH + (ZC - .004 - ZH) * i / 40
+        q = math.sqrt(max(0.0, 1 - ((z - .78) / (ZC - .78)) ** 2)) if z > .78 else 1.0
+        _, _, ryb, cy = section(z)
+        half = max(lip(z), 1e-3)
+        ac = math.asin(max(-1.0, min(1.0, (YM - cy) / max(ryb, 1e-3))))   # angle où le corps croise la gueule
+        ring, rc = [], []
+        for j in range(NA):
+            a = math.tau * j / NA
+            p, c = surf(z, a), skin(z, a)
+            if p.y >= YM:
+                aa = (a + math.pi / 2) % math.tau - math.pi / 2           # angle dans [-pi/2, 3pi/2)
+                f = (aa - ac) / (math.pi - 2 * ac)
+                p = Vector((half * math.cos(math.pi * max(0.0, min(1.0, f))), YM, z))
+                c = mix(tongue, tongue_edge, smooth(.5, 1, abs(p.x) / half))
+            ring.append(Vector((p.x * q, YM + (p.y - YM) * q, z)))
+            rc.append(c)
+        jr.append(ring)
+        jc.append(rc)
+    jr.append([Vector((0, YM - .01, ZC))])
+    jc.append([belly])
+    grid('machoire', jr, jc)
+    tooth_row('machoire', ZH + .13, .30, .33, math.radians(100), 13, YM - .012, Vector((0, 1, 0)), .095, .065)
+
+    # --- Nageoires : profil épais à la base, fin à la pointe ; « le » / « te » = bords avant / arrière
+    def fin(base, D, C, length, le, te, thick, col_base, col_tip, col_under=None, n=16, m=14):
+        T = D.cross(C).normalized()
+        if T.y < 0:
+            T = -T
+        rings, cols = [], []
+        for i in range(n + 1):
+            h = i / n
+            o = base + D * (-.06 + (length + .06) * h)    # la base s'enfonce un peu dans le corps
+            c0, c1 = te(h), le(h)
+            col = mix(col_base, col_tip, smooth(.15, 1, h))
+            if i == 0:
+                rings.append([o + C * ((c0 + c1) / 2)])
+                cols.append([col])
+            if i == n:
+                rings.append([o + C * c0])
+                cols.append([col_tip])
+                break
+            ring, rc = [], []
+            for j in range(m):
+                u = math.tau * j / m
+                ring.append(o + C * ((c0 + c1) / 2 + (c1 - c0) / 2 * math.cos(u)) + T * (thick(h) * math.sin(u)))
+                rc.append(mix(col_under, col, smooth(-.3, .3, math.sin(u))) if col_under else col)
+            rings.append(ring)
+            cols.append(rc)
+        grid('corps', rings, cols)
+
+    X, Y, Zv = Vector((1, 0, 0)), Vector((0, 1, 0)), Vector((0, 0, 1))
+    # Aileron dorsal : grand, recourbé, avec une entaille sur le bord arrière
+    fin(Vector((0, .36, 0)), Y, Zv, .74,
+        lambda h: .45 - .72 * h ** 1.15,
+        lambda h: -.08 - .19 * h ** 1.6 + .06 * math.exp(-((h - .42) / .07) ** 2),
+        lambda h: .065 * (1 - .78 * h) + .008, back, fin_tip)
+    # Petit deuxième aileron et nageoire anale
+    fin(Vector((0, .24, 0)), Y, Zv, .15, lambda h: -.62 - .16 * h, lambda h: -.8 + .02 * h,
+        lambda h: .025 * (1 - .7 * h) + .005, back, fin_tip)
+    fin(Vector((0, -.1, 0)), -Y, Zv, .13, lambda h: -.68 - .15 * h, lambda h: -.84 + .01 * h,
+        lambda h: .025 * (1 - .7 * h) + .005, side, back)
+    for s in (-1, 1):
+        # Nageoires pectorales : larges, en arrière, bleues dessus et blanches dessous
+        fin(Vector((s * .38, -.17, 0)), Vector((s * .85, -.5, 0)).normalized(), Zv, .62,
+            lambda h: .5 - .55 * h, lambda h: .2 - .25 * h ** .6,
+            lambda h: .045 * (1 - .75 * h) + .006, side, back, belly)
+        # Nageoires pelviennes
+        fin(Vector((s * .17, -.14, 0)), Vector((s * .55, -.83, 0)).normalized(), Zv, .2,
+            lambda h: -.4 - .2 * h, lambda h: -.6 + 0 * h,
+            lambda h: .03 * (1 - .7 * h) + .005, side, back, belly)
+    # Queue en croissant (le lobe du haut plus grand)
+    tail = Vector((0, .06, -1.1))
+    fin(tail, Vector((0, .78, -.62)).normalized(), Vector((0, .62, .78)).normalized(), .8,
+        lambda h: .17 - .28 * h ** 1.25, lambda h: -.19 + .08 * h,
+        lambda h: .05 * (1 - .8 * h) + .007, back, fin_tip)
+    fin(tail, Vector((0, -.6, -.8)).normalized(), Vector((0, -.8, .6)).normalized(), .52,
+        lambda h: .14 - .22 * h ** 1.25, lambda h: -.16 + .08 * h,
+        lambda h: .045 * (1 - .8 * h) + .007, back, fin_tip)
+
+    # --- Reliefs posés sur la peau : sourcils froncés, fentes des branchies
+    def tube_along(pts, radii, color, sides=8):
+        rings = [[pts[0]]]
+        for i, p in enumerate(pts):
+            t = (pts[min(i + 1, len(pts) - 1)] - pts[max(i - 1, 0)]).normalized()
+            a = t.cross(Y)
+            if a.length < 1e-3:
+                a = t.cross(X)
+            a.normalize()
+            b = t.cross(a).normalized()
+            rings.append([p + (a * math.cos(math.tau * j / sides) + b * math.sin(math.tau * j / sides)) * radii[i]
+                          for j in range(sides)])
+        rings.append([pts[-1]])
+        grid('corps', rings, [[color] * len(r) for r in rings])
+
+    def mirror(a, s):
+        return a if s > 0 else math.pi - a
+
+    for s in (-1, 1):
+        # Œil : gros globe blanc bombé, pupille noire tournée vers l'avant, petit reflet
+        ze, ae = .64, math.radians(38)
+        a = mirror(ae, s)
+        p, n = surf(ze, a), normal(ze, a)
+        f = n.cross(Y).normalized()
+        f = f if f.z > 0 else -f                          # tangente vers l'avant
+        up = n.cross(f).normalized()
+        up = up if up.y > 0 else -up
+        center = p - n * .03
+        ellipsoid('corps', center, f * .12, up * .11, n * .08,
+                  lambda q: mix(white, lin('#c8d2e2'), smooth(.35, 1, 1 - (q - center).normalized().dot(n))))
+        look = (n * .55 + f * .75).normalized()
+        pf = (f - look * f.dot(look)).normalized()
+        pu = look.cross(pf).normalized()
+        pu = pu if pu.y > 0 else -pu
+        pupil = center + look * .088
+        ellipsoid('corps', pupil, pf * .046, pu * .06, look * .025, ink, nu=14, nv=8)
+        ellipsoid('corps', pupil + pu * .022 + look * .022, pf * .014, pu * .014, look * .01, white, nu=8, nv=5)
+        # Sourcil épais, plus bas vers l'avant : regard méchant
+        pts, radii = [], []
+        for i in range(9):
+            v = i / 8
+            ab = mirror(ae + math.radians(24 - 13 * v), s)
+            z = .54 + .22 * v
+            pts.append(surf(z, ab) + normal(z, ab) * .012)
+            radii.append(.034 * math.sin(math.pi * v) ** .5 + .006)
+        tube_along(pts, radii, brow)
+        # Trois fentes de branchies derrière la tête
+        for zg in (.2, .11, .02):
+            pts, radii = [], []
+            for i in range(9):
+                v = i / 8
+                ag = mirror(-.35 + .8 * v, s)
+                pts.append(surf(zg - .03 * math.sin(math.pi * v), ag))
+                radii.append(.016 * math.sin(math.pi * v) ** .6 + .004)
+            tube_along(pts, radii, gill)
+
+    mat = white_material('requin', rough=.45)
+    objects = {}
+    for name, pivot in (('corps', Vector((0, 0, 0))), ('machoire', Vector((0, YM, ZH)))):
+        verts, faces, colors = parts[name]
+        ob = make_object(name, [B(*(p - pivot)) for p in verts], faces, colors, mat)
+        fix_normals(ob)
+        ob.parent = root
+        ob.location = B(*pivot)
+        objects[name] = ob
+        print(name, sum(len(f.vertices) - 2 for f in ob.data.polygons), 'triangles')
+    export(root, 'requin.glb')
+    if '--apercu' in sys.argv:
+        preview_shark(mat, objects['machoire'])
+
+
+def preview_shark(mat, jaw):
+    """Images de contrôle (tools/blender/preview/requin_*.png), gueule ouverte, après l'export."""
+    tree = mat.node_tree
+    attr = tree.nodes.new('ShaderNodeVertexColor')
+    attr.layer_name = 'Col'
+    tree.links.new(attr.outputs['Color'], tree.nodes['Principled BSDF'].inputs['Base Color'])
+    jaw.rotation_euler.x = .55
+    scene = bpy.context.scene
+    scene.render.engine = 'CYCLES'
+    scene.cycles.samples = 24
+    scene.cycles.use_denoising = True
+    scene.render.resolution_x = scene.render.resolution_y = 640
+    scene.render.image_settings.file_format = 'PNG'
+    scene.view_settings.view_transform = 'Khronos PBR Neutral'
+    scene.world = bpy.data.worlds.new('Ciel')
+    scene.world.node_tree.nodes['Background'].inputs['Color'].default_value = (*lin('9bdbfa'), 1)
+    scene.world.node_tree.nodes['Background'].inputs['Strength'].default_value = .6
+    bpy.ops.mesh.primitive_plane_add(size=200, location=B(0, -1.2, 0))
+    floor = white_material('Sable')
+    floor.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value = (*lin('e8cf96'), 1)
+    bpy.context.object.data.materials.append(floor)
+    target = B(0, .05, -.25)
+    bpy.ops.object.light_add(type='SUN', location=B(0, 5, 0))
+    sun = bpy.context.object
+    sun.rotation_euler = (B(-.4, -1, -.6)).to_track_quat('-Z', 'Y').to_euler()
+    sun.data.energy = 3.5
+    bpy.ops.object.camera_add()
+    cam = scene.camera = bpy.context.object
+    cam.data.type = 'ORTHO'
+    cam.data.ortho_scale = 3.4
+    for view, az, el in [('profil', 90, 8), ('face', 35, 18), ('jeu', 25, 52)]:
+        a, e = math.radians(az), math.radians(el)
+        direction = B(math.sin(a) * math.cos(e), math.sin(e), math.cos(a) * math.cos(e))
+        cam.location = target + direction * 8
+        cam.rotation_euler = (-direction).to_track_quat('-Z', 'Y').to_euler()
+        scene.render.filepath = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'preview', 'requin_' + view + '.png')
+        bpy.ops.render.render(write_still=True)
+
+
 os.makedirs(OUT, exist_ok=True)
 if '--perso' in sys.argv:
     build_perso()
 elif '--palmier' in sys.argv:      # palmier seul
     build_palm()
+elif '--requin' in sys.argv:       # requin seul (ajouter --apercu pour les images de contrôle)
+    build_shark()
 else:
     if '--volcan' not in sys.argv:
         build_palm()
         build_rock()
+        build_shark()
     build_volcano()

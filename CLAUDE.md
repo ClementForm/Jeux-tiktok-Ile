@@ -46,14 +46,16 @@ Chaque spectateur qui écrit apparaît sur une île tropicale. Des catastrophes 
 ## Gameplay
 - **Commentaire** : le spectateur apparaît sur l'île
 - **Partie infinie** : pas de manche ni de dernier survivant
-- **Catastrophes** : une toutes les ~30 s, annoncées 5 s avant (tsunami, éruption volcanique, requin). Les persos dans la zone fuient d'eux-mêmes ; ceux encore dedans à l'impact peuvent être éliminés
+- **Minimum de joueurs** : sous `minPlayers` (config.js) joueurs en vie, le chrono de survie et les catastrophes sont en pause, bandeau « EN ATTENTE x/n ». Fixé à 1 pour l'instant (décision du 14/12/2026), à monter quand il y aura du monde en live
+- **Catastrophes** : une toutes les ~25 s (pause de 15 s après chaque catastrophe, réglée le 14/12/2026), annoncées 5 s avant (tsunami, éruption volcanique, requin). Les persos dans la zone fuient d'eux-mêmes ; ceux encore dedans à l'impact peuvent être éliminés
 - **Vagues de difficulté** : la difficulté monte à chaque catastrophe (zone plus grande, plus d'éliminations, persos qui paniquent) jusqu'à un pic, puis « Accalmie » et retour au niveau 1
 - **Retour sur l'île** : un éliminé réapparaît en réécrivant dans le chat (après un court délai) ; son chrono repart de zéro
 - **Likes** : le perso du spectateur court plus vite, ce qui augmente ses chances d'esquiver la zone touchée
-- **Cadeaux** :
-  - petit = bouclier (protège d'une catastrophe)
-  - moyen = radeau (survit au tsunami)
-  - gros = requin envoyé sur un joueur ciblé
+- **Cadeaux** (paliers en pièces TikTok dans config.js) :
+  - petit = noix de coco (assomme un joueur au hasard 3 s)
+  - moyen = bouclier (protège d'une élimination)
+  - gros = requin sur un joueur au hasard (jamais le n°1 EN VIE)
+  - énorme = kraken sur le n°1 EN VIE
 - **Classement** : au temps de survie. Top 5 du live = persos en vie depuis le plus longtemps (chrono en direct) ; top 5 permanent = meilleurs temps de tous les lives, annonce « NOUVEAU RECORD »
 
 ## UI à l'écran
@@ -99,19 +101,33 @@ Tu travailles sur UNE SEULE étape à la fois. À la fin de chaque étape :
 
 ## Étapes
 
-> **Où on en est (14/12/2026)** : étapes 0 à 4 validées. Déjà faits mais en attente de validation : tsunami (étape 5), éruption volcanique (étape 7, faite en avance) et une partie de l'étape 9/11 (partie infinie : vagues + accalmie, retour après 10 s, panneaux EN VIE / RECORDS, « NOUVEAU RECORD ! »). Prochaine action : obtenir le retour sur la partie infinie, puis valider l'étape 5.
+> **Où on en est (15/12/2026)**
+> - Validées : étapes 0 à 5, 7, 9 et 11.
+> - Faites, en attente de « validé » :
+>   - Classements en panneaux de bois tropicaux (police Lilita One), réduits à 35 % de la largeur ; panneau « comment jouer » en bas (80 % de large, vraies icônes des cadeaux TikTok dans public/gifts/) ; petites annonces (src/ui/toasts.js) juste au-dessus.
+>   - Pause du chrono et des catastrophes sous `minPlayers` (fixé à 1), bandeau « EN ATTENTE x/n ».
+>   - Catastrophes plus rapprochées (`disasterInterval` : 15 s).
+>   - Étape 8 faite en avance (src/powers/), cadeaux décidés le 14/12/2026 (paliers en pièces dans config.js) : petit 1-9 = noix de coco qui assomme 3 s un joueur au hasard ; moyen 10-99 = bouclier ; gros 100-999 = requin sur un joueur au hasard, jamais le n°1 EN VIE ; énorme 1000+ = kraken sur le n°1 EN VIE. Seul le bouclier sauve du requin et du kraken. Radeau abandonné ; coco et bouclier échangés exprès (la coco pas chère crée du chaos).
+>   - Kraken (en code, src/powers/kraken.js) : la tête sort de la mer derrière l'île, à côté du volcan (yeux jaunes à pupille fendue) ; un grand tentacule sort sur le flanc de l'île, passe en arche, s'enroule autour du n°1 et l'emporte.
+>   - Requin modélisé dans Blender le 14/12/2026 (public/models/requin.glb) : depuis le 15/12/2026, l'aileron arrive dans la mer du coin bas-droit de l'écran (seule mer bien visible : le bas est caché par les annonces et le panneau, les côtés par les palmiers), le requin saute sur sa cible figée de peur, la croque, fait demi-tour et replonge avec elle. Les likes ne permettent plus de le semer.
+> - À savoir pour reprendre :
+>   - Blender MCP pas branché : les modèles se font par script Blender en ligne de commande (commande dans le README ; `-- --requin --apercu` pour le requin seul et ses images de contrôle dans tools/blender/preview/). Kraken et noix de coco encore faits en code (à refaire en .glb Blender).
+>   - Captures : Playwright (devDependency) avec Edge (`channel: 'msedge'`, `--use-angle=d3d11 --enable-gpu`), fenêtre 1080x1920, attendre ~14 s le chargement ; `npm run sim` doit tourner. Touches du simulateur : 1-4 = cadeaux, D = catastrophe.
+>   - `server/leaderboard.json` contient les faux records du simulateur : le vider avant le vrai live.
+> - Ensuite : étape 6 (requin en catastrophe, réutiliser le requin de powers.js).
+
 - [x] 0. Plan des fichiers + installation du projet (aucun visuel)
 - [x] 1. L'île seule : terrain lisse, mer animée, palmiers, lumière, caméra 9:16
 - [x] 2. Un perso lisse avec son pseudo au-dessus (un seul modèle, bien fini)
 - [x] 3. Apparition des joueurs via le simulateur (rebond d'entrée, 50 joueurs testés)
 - [x] 4. Déplacements des persos sur l'île + course boostée par les likes
-- [ ] 5. Catastrophe 1 : tsunami (annonce 10 s, animation, éliminations)
+- [x] 5. Catastrophe 1 : tsunami (annonce 10 s, animation, éliminations)
 - [ ] 6. Catastrophe 2 : requin
-- [ ] 7. Catastrophe 3 : volcan
+- [x] 7. Catastrophe 3 : volcan
 - [ ] 8. Cadeaux : bouclier, radeau, requin ciblé
-- [ ] 9. Partie infinie : vagues de difficulté + accalmie, retour sur l'île, temps de survie et records
+- [x] 9. Partie infinie : vagues de difficulté + accalmie, retour sur l'île, temps de survie et records
 - [ ] 10. UI : règle permanente, timer, survivants, annonces
-- [ ] 11. Classements : top 5 du live (chronos) + top 5 permanent (meilleurs temps, leaderboard.json)
+- [x] 11. Classements : top 5 du live (chronos) + top 5 permanent (meilleurs temps, leaderboard.json)
 - [ ] 12. Juice global : secousse d'écran, particules, ralenti sur les moments forts
 - [ ] 13. Optimisation : stress test 200 joueurs, 60 fps, rendu testé en 1080x1920
 - [ ] 14. Connexion au vrai live TikTok

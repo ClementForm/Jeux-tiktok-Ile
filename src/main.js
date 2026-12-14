@@ -1,6 +1,7 @@
 // Point d'entrée du front : monte la scène de l'île et la boucle de rendu.
 import * as THREE from 'three';
 import { connect } from './net.js';
+import { CONFIG } from './config.js';
 import { createScene } from './world/scene.js';
 import { createIsland } from './world/island.js';
 import { createSea } from './world/sea.js';
@@ -11,6 +12,9 @@ import { createSimPanel, SIM_KEYS } from './ui/simPanel.js';
 import { createBanner } from './ui/banner.js';
 import { createDisasters } from './disasters/disasters.js';
 import { createLeaderboards } from './ui/leaderboards.js';
+import { createGuide } from './ui/guide.js';
+import { createToasts } from './ui/toasts.js';
+import { createPowers } from './powers/powers.js';
 import { createSurvival } from './game/survival.js';
 
 const container = document.getElementById('game');
@@ -27,6 +31,9 @@ scene.add(players.group);
 const banner = createBanner(container);
 const disasters = createDisasters({ scene, players, banner });
 const boards = createLeaderboards(container);
+createGuide(container); // en bas : comment rejoindre, liker, cadeaux
+const toasts = createToasts(container); // petites annonces (pouvoirs, requin)
+const powers = createPowers({ scene, players, toasts, banner }); // bouclier, noix de coco, requin, kraken
 // (net est créé plus bas : la fonction n'est appelée qu'une fois le jeu lancé)
 const survival = createSurvival({ players, boards, banner, send: (msg) => net.send(msg) });
 
@@ -39,7 +46,12 @@ renderer.setAnimationLoop(() => {
   const t = clock.getElapsedTime();
   const dt = Math.min(0.1, t - last);
   last = t;
+  // Pas assez de joueurs en vie : chrono de survie et catastrophes en pause (CONFIG.minPlayers)
+  const alive = players.alive().length;
+  players.setRunning(alive >= CONFIG.minPlayers);
+  disasters.setPlayers(alive);
   disasters.update(t, dt);
+  powers.update(t, dt); // avant les persos : le requin et le kraken placent la proie qu'ils tiennent
   survival.update(t);
   banner.update();
   sea.userData.update(t);
@@ -73,8 +85,19 @@ const net = connect((msg) => {
       players.like(msg.user, msg.count); // ses likes le font courir plus vite
       simPanel?.like(msg.user);
       break;
+    case 'gift':
+      powers.gift(msg.user, giftSize(msg)); // bouclier, radeau ou requin
+      break;
   }
 });
+
+// Taille d'un cadeau : donnée par le simulateur, ou d'après son prix en diamants (vrai live)
+function giftSize(msg) {
+  if (msg.size) return msg.size;
+  const { small, medium, big } = CONFIG.gifts;
+  const d = msg.diamonds ?? 1;
+  return d <= small.maxDiamonds ? 'small' : d <= medium.maxDiamonds ? 'medium' : d <= big.maxDiamonds ? 'big' : 'huge';
+}
 
 // Touches du simulateur (le serveur les ignore en live)
 // Touche L : likes envoyés toujours au même perso présent sur l'île (un autre s'il a été éliminé)
@@ -90,6 +113,11 @@ window.addEventListener('keydown', (e) => {
     }
     if (!simLiker) return;
     msg.user = simLiker;
+  }
+  // Cadeaux : offerts par un perso présent sur l'île, au hasard (pour voir l'effet)
+  if (action.startsWith('gift')) {
+    const alive = players.alive();
+    if (alive.length) msg.user = alive[Math.floor(Math.random() * alive.length)].name;
   }
   net.send(msg);
 });

@@ -8,7 +8,10 @@ export const CONFIG = {
     calm: 15,                // accalmie (s) entre deux vagues, puis retour au niveau 1
     rejoinDelay: 10,         // un éliminé peut revenir en réécrivant après ce délai (s)
   },
-  disasterInterval: 25,      // pause (s) entre la fin d'une catastrophe et l'annonce de la suivante
+  // Sous ce nombre de joueurs en vie, le chrono de survie et les catastrophes sont en pause
+  // (évite qu'un joueur seul prenne de l'avance en début de live). 1 = pause seulement si l'île est vide.
+  minPlayers: 1,
+  disasterInterval: 15,    // pause (s) entre la fin d'une catastrophe et l'annonce de la suivante
   disasterWarning: 5,        // annoncée 5 s avant (compte à rebours)
   fleeReaction: [0.5, 3.5],  // délai (s) avant qu'un perso de la zone se mette à fuir (au hasard)
   // Difficulté qui monte dans une vague : chaque catastrophe est plus dure que la précédente
@@ -33,10 +36,20 @@ export const CONFIG = {
   likeBoostDecay: 0.15,      // le bonus de vitesse retombe de 0,15 par seconde
 
   // Cadeaux -> actions (seuils en diamants pour le vrai live)
+  // Prix en pièces TikTok (1 pièce ≈ 1,4 centime pour le spectateur) :
+  //   petit 1-9 (Rose : 0,01 €), moyen 10-99, gros 100-999 (Hand Heart : 1,40 €), énorme 1000+ (Galaxy : 13 €)
+  // action = 'shield' | 'coconut' | 'shark' | 'kraken' (on peut les échanger librement)
+  // example = cadeau TikTok conseillé dans le panneau du bas : [nom affiché, prix en pièces, icône dans public/]
   gifts: {
-    small: { action: 'shield', maxDiamonds: 9 },
-    medium: { action: 'raft', maxDiamonds: 99 },
-    big: { action: 'shark' },
+    small: { action: 'coconut', maxDiamonds: 9, example: ['Rose', 1, 'gifts/rose.png'] },                 // noix de coco sur un joueur au hasard
+    medium: { action: 'shield', maxDiamonds: 99, example: ['Donut', 30, 'gifts/donut.png'] },             // bouclier
+    big: { action: 'shark', maxDiamonds: 999, example: ['Hand Hearts', 100, 'gifts/hand_hearts.png'] },   // requin sur un joueur au hasard (jamais le n°1)
+    huge: { action: 'kraken', example: ['Galaxy', 1000, 'gifts/galaxy.png'] },                            // kraken sur le n°1 du classement EN VIE
+  },
+  coconutStun: 3, // secondes pendant lesquelles un joueur touché par une noix de coco est assommé
+  // Requin du gros cadeau : saute de la mer sur un joueur au hasard (jamais le n°1 du classement EN VIE)
+  shark: {
+    approach: 2,  // durée de l'approche de l'aileron dans la mer avant le saut (s)
   },
 
   // Rendu
@@ -47,7 +60,7 @@ export const CONFIG = {
   camera: { fov: 40, position: [0, 30, 46], target: [0, 0, -2] },
 
   // Modèles .glb présents dans public/models/ (les autres sont générés en code)
-  glbModels: ['palmier', 'rocher', 'volcan', 'perso'],
+  glbModels: ['palmier', 'rocher', 'volcan', 'perso', 'requin'],
 
   // Joueurs
   player: {

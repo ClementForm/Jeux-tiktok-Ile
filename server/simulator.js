@@ -47,9 +47,11 @@ export function startSimulator(emit) {
       case 'burst': for (let i = 0; i < 10; i++) comment(newUser()); break;
       // Touche L : la page désigne un perso présent sur son île (toujours le même, pour bien voir l'effet)
       case 'like': emit({ type: 'like', user: msg.user || someUser(), count: 10 }); break;
-      case 'gift-small': emit({ type: 'gift', user: someUser(), size: 'small' }); break;
-      case 'gift-medium': emit({ type: 'gift', user: someUser(), size: 'medium' }); break;
-      case 'gift-big': emit({ type: 'gift', user: someUser(), size: 'big' }); break;
+      // Cadeaux : la page désigne un perso présent sur son île (sinon un spectateur au hasard)
+      case 'gift-small': emit({ type: 'gift', user: msg.user || someUser(), size: 'small' }); break;
+      case 'gift-medium': emit({ type: 'gift', user: msg.user || someUser(), size: 'medium' }); break;
+      case 'gift-big': emit({ type: 'gift', user: msg.user || someUser(), size: 'big' }); break;
+      case 'gift-huge': emit({ type: 'gift', user: msg.user || someUser(), size: 'huge' }); break;
       case 'disaster': emit({ type: 'force-disaster' }); break;
     }
   }

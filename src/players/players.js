@@ -46,6 +46,9 @@ export async function createPlayers() {
   let danger = null; // catastrophe annoncée : fonction (x, z) -> true si l'endroit est dans la zone
   const gone = new Map(); // pseudo -> instant de son élimination (délai avant de pouvoir revenir)
   let onEliminated = null; // appelé avec (joueur, secondes tenues) quand un joueur est éliminé
+  // Horloge de survie : n'avance que quand le chrono tourne (assez de joueurs, voir CONFIG.minPlayers)
+  let clock = 0, running = true;
+  let onSaved = null; // appelé avec (joueur, 'shield') quand le bouclier le sauve
 
   // Ajoute un joueur à la position (x, z) de l'île
   function add(name, color, x, z) {
@@ -55,7 +58,7 @@ export async function createPlayers() {
       yaw: 0,                         // 0 = regarde la caméra
       phase: Math.random() * Math.PI * 2,
       born: now,
-      joinedAt: now,                  // début du chrono de survie
+      joinedAt: clock,                // début du chrono de survie (horloge de survie)
       label: makeLabel(name, labelHeight),
       badge: new THREE.Sprite(bolts[0]), // éclairs à gauche du pseudo quand il est boosté
       // Déplacement : cible, pause avant de repartir, bonus de vitesse des likes
@@ -152,22 +155,36 @@ export async function createPlayers() {
   }
 
   // Élimination : le perso est emporté dans la direction (dx, dz), tourne, s'enfonce puis disparaît
-  // style 'swept' (emporté par l'eau) ou 'blast' (soufflé par une explosion : projeté en l'air, noirci)
+  // style 'swept' (emporté par l'eau), 'blast' (soufflé par une explosion : projeté en l'air, noirci)
+  // ou 'held' (attrapé par le kraken ou dans la gueule du requin : sa position p.hx, p.hy, p.hz
+  // est donnée à chaque image par powers.js / kraken.js).
+  // Le bouclier sauve d'une élimination (un seul usage). Renvoie true si le joueur est vraiment éliminé.
   function eliminate(p, dx, dz, style = 'swept') {
-    if (p.dead >= 0) return;
+    if (p.dead >= 0) return false;
+    if (p.shield) { p.shield = false; onSaved?.(p, 'shield'); return false; }
     p.dead = now;
     p.deathStyle = style;
     gone.set(p.name, now);
-    onEliminated?.(p, now - p.joinedAt);
-    const force = style === 'blast' ? 3 : 4.5;
+    onEliminated?.(p, clock - p.joinedAt);
+    const force = style === 'blast' ? 3 : style === 'swept' ? 4.5 : 0;
     p.vx = dx * force;
     p.vz = dz * force;
     p.ground = p.y;
+    return true;
   }
 
   // Promenade : marche vers une cible, s'arrête un moment, repart vers une autre
   function move(p, dt, age) {
     p.boost = Math.max(0, p.boost - CONFIG.likeBoostDecay * dt);
+    // Assommé (noix de coco) ou figé de peur (kraken) : ne bouge plus, ne peut pas fuir
+    if (p.stunUntil > now) {
+      p.fleeing = false;
+      p.moving += (0 - p.moving) * Math.min(1, dt * 8);
+      p.panic += ((p.fear ? 1 : 0) - p.panic) * Math.min(1, dt * 6); // figé de peur : bras en l'air
+      p.speed = 0;
+      p.y = heightAt(p.x, p.z);
+      return;
+    }
     // Fuite : un perso dans la zone annoncée part vers l'endroit sûr le plus proche
     if (danger && !p.fleeing && age > FALL && now >= p.reactAt && danger(p.x, p.z)) {
       p.fleeing = true;
@@ -230,6 +247,7 @@ export async function createPlayers() {
   function update(t) {
     const dt = Math.min(0.1, t - now);
     now = t;
+    if (running) clock += dt;
     const tint = parts.teinte.mesh;
     // Retire ceux dont l'animation d'élimination est finie
     for (let i = list.length - 1; i >= 0; i--) {
@@ -323,9 +341,16 @@ export async function createPlayers() {
     p.x += p.vx * slow * dt;
     p.z += p.vz * slow * dt;
     p.yaw += dt * 9;
-    const shrink = k < 0.6 ? 1 : 1 - (k - 0.6) / 0.4;
+    let shrink = k < 0.6 ? 1 : 1 - (k - 0.6) / 0.4;
     const blast = p.deathStyle === 'blast';
-    if (blast) {
+    if (p.deathStyle === 'held') {
+      // Attrapé (tentacule du kraken, gueule du requin) : suit ce qui le tient, se débat, puis disparaît
+      shrink = k < 0.85 ? 1 : 1 - (k - 0.85) / 0.15;
+      pos.set(p.hx ?? p.x, p.hy ?? p.y, p.hz ?? p.z);
+      p.x = pos.x; p.z = pos.z;
+      quat.setFromAxisAngle(UP, p.yaw);
+      quat.multiply(lean.setFromAxisAngle(SIDE, 0.4 * Math.sin(t * 14)));
+    } else if (blast) {
       // Projeté en l'air (arc), fait des saltos et noircit
       const air = t - p.dead;
       pos.set(p.x, p.ground + Math.max(0, 5 * air - 6 * air * air), p.z);
@@ -358,8 +383,12 @@ export async function createPlayers() {
     group, labels, list, has: (name) => byName.has(name),
     alive: () => list.filter((p) => p.dead < 0),
     // Secondes tenues sur l'île par un joueur
-    survival: (p) => now - p.joinedAt,
+    survival: (p) => clock - p.joinedAt,
+    // Met en pause / relance le chrono de survie de tout le monde
+    setRunning(on) { running = on; },
     setOnEliminated(fn) { onEliminated = fn; },
+    setOnSaved(fn) { onSaved = fn; },
+    get: (name) => byName.get(name),
     add, spawn, remove, like, setDanger, eliminate, update,
   };
 }

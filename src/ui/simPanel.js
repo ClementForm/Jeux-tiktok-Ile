@@ -7,13 +7,14 @@ const KEYS = [
   ['1', 'gift-small', 'petit cadeau'],
   ['2', 'gift-medium', 'moyen cadeau'],
   ['3', 'gift-big', 'gros cadeau'],
+  ['4', 'gift-huge', 'énorme cadeau'],
   ['d', 'disaster', 'catastrophe'],
 ];
 export const SIM_KEYS = Object.fromEntries(KEYS.map(([k, action]) => [k, action]));
 
 export function createSimPanel(container) {
   const el = document.createElement('div');
-  el.style.cssText = `position:absolute; left:8px; bottom:8px; padding:6px 9px; border-radius:6px;
+  el.style.cssText = `position:absolute; left:8px; bottom:22%; padding:6px 9px; border-radius:6px;
     background:rgba(0,0,0,.45); color:#fff; font:600 11px/1.45 system-ui, sans-serif; pointer-events:none;`;
   const fps = document.createElement('div');
   fps.style.cssText = 'font-size:13px; font-weight:800;';

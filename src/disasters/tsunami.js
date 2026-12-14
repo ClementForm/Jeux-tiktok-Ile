@@ -99,10 +99,8 @@ export function createTsunami(scene, zone, players) {
         for (const p of players.alive()) {
           if (touched.has(p) || p.x * dir.x + p.z * dir.y < front || !zone.inside(p.x, p.z)) continue;
           touched.add(p);
-          if (Math.random() < diff.eliminationRate) {
-            players.eliminate(p, -dir.x, -dir.y);
-            swept++;
-          }
+          // (un bouclier peut le sauver : eliminate renvoie alors false)
+          if (Math.random() < diff.eliminationRate && players.eliminate(p, -dir.x, -dir.y)) swept++;
         }
         return false;
       }

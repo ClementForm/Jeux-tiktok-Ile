@@ -93,8 +93,7 @@ export function createEruption(scene, zone, players) {
           for (const p of players.alive()) {
             const dx = p.x - d.x, dz = p.z - d.z, dist = Math.hypot(dx, dz);
             if (dist > d.r || Math.random() >= diff.eliminationRate) continue;
-            players.eliminate(p, dx / (dist || 1), dz / (dist || 1), 'blast');
-            swept++;
+            if (players.eliminate(p, dx / (dist || 1), dz / (dist || 1), 'blast')) swept++; // bouclier : sauvé
           }
         }
       }
