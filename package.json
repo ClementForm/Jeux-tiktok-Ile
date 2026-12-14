@@ -1,0 +1,21 @@
+{
+  "name": "ile-des-survivants",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "L'Île des Survivants — jeu interactif pour live TikTok",
+  "scripts": {
+    "sim": "node server/index.js",
+    "live": "node server/index.js --live",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "three": "^0.187.0",
+    "tiktok-live-connector": "^2.6.0",
+    "ws": "^8.23.2"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.0",
+    "vite": "^8.4.2"
+  }
+}

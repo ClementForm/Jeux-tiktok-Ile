@@ -1,0 +1,7 @@
+node_modules/
+dist/
+# Captures de test et sauvegardes (lourdes)
+captures/
+tools/*.zip
+# Fichiers Blender intermédiaires
+*.blend1
