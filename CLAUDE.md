@@ -75,15 +75,15 @@ Chaque spectateur qui écrit apparaît sur une île tropicale. Des catastrophes 
 ## Simulateur
 - Faux spectateurs qui arrivent automatiquement
 - Touches clavier : commentaire, like, cadeaux (petit / moyen / gros), forcer une catastrophe
-- Tests avec 50 joueurs, stress test avec 200 joueurs
+- Tests avec 50 joueurs, stress test avec 100 joueurs
 - Compteur FPS visible en mode simulation uniquement
 
 ## Performance
-- Objectif : 60 fps stables avec 200 joueurs simultanés (le PC fait aussi tourner LIVE Studio et l'encodage)
+- Objectif : 60 fps stables avec ~60 joueurs simultanés (décision du 20/12/2026 : il n'y aura jamais 200 joueurs ; PC avec RTX 5060, qui fait aussi tourner LIVE Studio et l'encodage)
 - InstancedMesh pour les persos, géométries et matériaux partagés
 - Pseudos rendus en sprites/canvas, pas en éléments HTML
 - Pixel ratio plafonné à 1.5, ombres limitées à la lumière principale
-- Modèles Blender : moins de 2 000 triangles par perso, export .glb compressé
+- Modèles Blender : moins de 5 000 triangles par perso (relevé le 20/12/2026), export .glb compressé
 - Joueurs éliminés retirés de la scène (pas juste cachés)
 
 ## Méthode de travail (OBLIGATOIRE)
@@ -114,6 +114,15 @@ Tu travailles sur UNE SEULE étape à la fois. À la fin de chaque étape :
 >   - Blender MCP pas branché : les modèles se font par script Blender en ligne de commande (commande dans le README ; `-- --requin --apercu` pour le requin seul et ses images de contrôle dans tools/blender/preview/). Kraken et noix de coco encore faits en code (à refaire en .glb Blender).
 >   - Captures : Playwright (devDependency) avec Edge (`channel: 'msedge'`, `--use-angle=d3d11 --enable-gpu`), fenêtre 1080x1920, attendre ~14 s le chargement ; `npm run sim` doit tourner. Touches du simulateur : 1-4 = cadeaux, D = catastrophe.
 >   - `server/leaderboard.json` contient les faux records du simulateur : le vider avant le vrai live.
+> - Vidéos TikTok : relire docs/cinema.md (grammaire des plans) avant de tourner. Mode cinéma `?cine=<film>&rec=1` (src/cinema/) : plans scriptés, acteurs dirigés (actors.js), décor de Phuket, mer qui se retire avec sable mouillé (SEA_LEVEL dans island.js), poissons échoués (stranded.js), bateaux qui s'échouent.
+>   - Vidéo Tilly Smith (tsunami 2004) TERMINÉE le 20/12/2026 : Bureau `tilly-smith-montage.mp4` (45,8 s, films `couverture` en accroche au ralenti, `plage`, `mer`, `classe`, `fuite`) et miniature `tilly-smith-couverture.jpg` (film `miniature`, série « HISTOIRE VRAIE #1 »). Publication prévue le 26/12/2026 vers 18-19 h (anniversaire), après un test en privé.
+>     - Voix : ElevenLabs Harry (narrateur). Textes animés mot à mot, bruitages ElevenLabs, mixage -14 LUFS. Scripts de montage : `C:\Users\narut\voix-ia\montage\` (montage.py, textes.py, miniature.py, cine-rec.mjs).
+>     - Enregistrement : `node cine-rec.mjs <film> <sortie.mp4> [lent=0.4]` → `?cine=<film>&rec=1`, pas fixe + WebCodecs (src/cinema/cinema.js), aucune image perdue ; `&lent=` = ralenti.
+>     - Rendu « films seulement » via `GROUND_DETAIL.value = 1` (island.js, mis par createCinema) : sable détaillé, fond découvert mouillé avec flaques, vague du tsunami détaillée (écume en paquets, face turquoise → bleu nuit, voile d'embruns ; src/disasters/tsunami.js, uniform `uDetail`). En jeu (valeur 0) rien ne change.
+>     - Reste : la vague surgit d'un coup près du rivage.
+>   - Vidéo Juliane Koepcke (« HISTOIRE VRAIE #2 », crash LANSA 508 de 1971, sans détails durs) : 14 films jungle/avion dans src/cinema/films.js (chute, cabine, hublot, turbulence, foudre, ejection, canopee, reveil, secours, souvenir, riviere, cabane, sauvee, fin), décor jungle.js. Aperçu complet le 20/12/2026 avec textes, titres et bruitages : `C:\Users\narut\voix-ia\juliane\apercu.py` → Bureau `juliane-complet-essai.mp4` (66 s). Reste : écoute des bruitages par Clément, miniature, publication prévue le 21/12/2026 vers 18-19 h.
+>   - Persos refaits le 20/12/2026 (tools/blender/build_models.py, `-- --perso` et `-- --fille`) : visages haute définition, variante fille utilisée par ~la moitié des joueurs (selon le pseudo), formes de morphing peur / cri / cligne sur la partie « fixe » (retirées en jeu, animées dans les vidéos avec `expr` dans le script d'un acteur).
+>   - Rien de tout ça n'est commité.
 > - Ensuite : étape 6 (requin en catastrophe, réutiliser le requin de powers.js).
 
 - [x] 0. Plan des fichiers + installation du projet (aucun visuel)
@@ -129,7 +138,7 @@ Tu travailles sur UNE SEULE étape à la fois. À la fin de chaque étape :
 - [ ] 10. UI : règle permanente, timer, survivants, annonces
 - [x] 11. Classements : top 5 du live (chronos) + top 5 permanent (meilleurs temps, leaderboard.json)
 - [ ] 12. Juice global : secousse d'écran, particules, ralenti sur les moments forts
-- [ ] 13. Optimisation : stress test 200 joueurs, 60 fps, rendu testé en 1080x1920
+- [ ] 13. Optimisation : stress test 100 joueurs, 60 fps, rendu testé en 1080x1920
 - [ ] 14. Connexion au vrai live TikTok
 
 ## Contraintes

@@ -9,6 +9,11 @@ export const ISLAND = { rx: 9.5, rz: 13, volcanoX: -1, volcanoZ: -8.5, volcanoR:
 export const WIND_TIME = { value: 0 };
 
 // Petit générateur aléatoire déterministe (même île à chaque lancement)
+// Niveau de la mer vu par le sol (0 en jeu ; le mode cinéma le baisse quand la mer se retire)
+export const SEA_LEVEL = { value: 0 };
+// Sable détaillé (grains, coquillages, rides nettes) : 1 dans les films en gros plan, 0 en jeu (vue de loin)
+export const GROUND_DETAIL = { value: 0 };
+
 export function seeded(seed) {
   return () => {
     seed = (seed * 16807) % 2147483647;
@@ -141,6 +146,8 @@ export function createIsland() {
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.92 });
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = WIND_TIME;
+    shader.uniforms.uSea = SEA_LEVEL;
+    shader.uniforms.uDetail = GROUND_DETAIL;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float radius, reefShade; varying float vRadius, vReefShade; varying vec3 vWPos;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvReefShade = reefShade; vRadius = radius; vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
@@ -148,7 +155,7 @@ export function createIsland() {
       .replace('#include <common>', `#include <common>
         varying float vRadius, vReefShade;
         varying vec3 vWPos;
-        uniform float uTime;
+        uniform float uTime, uSea, uDetail;
         ${NOISE_GLSL}
         // Incline la normale selon une "carte de hauteur" procédurale (relief sans géométrie en plus)
         vec3 groundPerturb(vec3 pos, vec3 n, float h) {
@@ -174,9 +181,48 @@ export function createIsland() {
         float ripples = ridges * (0.32 + 0.68 * smoothstep(0.26, 0.66, mottle));
         vec3 sand = mix(vec3(0.85, 0.49, 0.18), vec3(1.0, 0.79, 0.43),
                         smoothstep(0.19, 0.70, 0.6*broad + 0.4*mottle));
+        // Films : sable de Phuket plus clair et doré (moins orange)
+        sand = mix(sand, mix(vec3(0.89, 0.70, 0.45), vec3(1.0, 0.87, 0.63),
+                             smoothstep(0.19, 0.70, 0.6*broad + 0.4*mottle)), uDetail);
         sand *= 0.93 + 0.11*flecks + 0.038*ripples + 0.06*(grain - 0.5);
-        sand = mix(sand, vec3(0.69, 0.34, 0.12) * (0.86 + 0.25*mottle), wet);
-        sand = mix(vec3(0.095, 0.60, 0.49), sand, smoothstep(-0.37, 0.12, h));
+
+        // --- Détail fin des films : n'apparaît que de près (taille du pixel au sol), pour ne pas scintiller au loin ---
+        float fw = length(fwidth(q));
+        float near1 = uDetail * (1.0 - smoothstep(0.010, 0.030, fw));  // grains moyens, rides nettes
+        float near2 = uDetail * (1.0 - smoothstep(0.004, 0.010, fw));  // grains fins
+        float g1 = nNoise(q * 34.0), g2 = nNoise(q * 90.0 + 3.1);
+        // Rides du vent au profil dissymétrique (pente douce face au vent, crête nette)
+        float rph = fract((141.0 * coast + 4.5 * broad + mottle) / 6.2831853);
+        float ridge = smoothstep(0.0, 0.75, rph) * (1.0 - smoothstep(0.75, 1.0, rph));
+        // Grains isolés : quelques éclats de coquillage clairs et grains sombres (petits points ronds)
+        vec2 cq = q * 60.0, ci = floor(cq);
+        float rh = nHash(ci);
+        float dotG = 1.0 - smoothstep(0.16, 0.3, length(fract(cq) - 0.5 - (vec2(nHash(ci + 7.1), nHash(ci + 3.3)) - 0.5) * 0.4));
+        sand *= 1.0 + near1 * (0.10 * (g1 - 0.5) + 0.07 * (ridge - 0.5)) + near2 * 0.12 * (g2 - 0.5);
+        sand = mix(sand, vec3(1.0, 0.96, 0.88), near2 * dotG * step(0.955, rh) * 0.85);
+        sand = mix(sand, sand * 0.55, near2 * dotG * step(rh, 0.05));
+
+        vec3 wetC = mix(vec3(0.69, 0.34, 0.12) * (0.86 + 0.25*mottle), vec3(0.67, 0.51, 0.32) * (0.88 + 0.22*mottle), uDetail);
+        sand = mix(sand, wetC * (1.0 + near1 * 0.08 * (g1 - 0.5)), wet);
+        sand = mix(vec3(0.095, 0.60, 0.49), sand, smoothstep(-0.37, 0.12, h - uSea));
+        // Fond découvert quand la mer se retire (vidéos) : sable mouillé brillant, rides laissées par l'eau,
+        // flaques dans les creux qui reflètent le ciel, quelques algues
+        float seabed = (1.0 - smoothstep(-0.12, 0.04, h)) * smoothstep(-0.02, 0.12, h - uSea);
+        float bedRip = sin(330.0 * coast + 9.0 * broad + 3.0 * mottle);              // rides de courant, serrées
+        float pn = nFbm(q * 0.8 + 11.0) + 0.025 * bedRip;
+        float puddle = smoothstep(0.60, 0.63, pn) * uDetail;
+        float deep = smoothstep(0.63, 0.72, pn);                                     // milieu de la flaque, plus profond
+        float halo = (smoothstep(0.55, 0.60, pn) - puddle) * uDetail;               // sable plus mouillé autour
+        vec3 bed = mix(sand * vec3(0.62, 0.56, 0.5), vec3(0.26, 0.17, 0.09) * (0.9 + 0.2 * mottle), uDetail);
+        bed *= 1.0 + 0.10 * bedRip * uDetail;
+        bed = mix(bed, mix(vec3(0.16, 0.30, 0.12), vec3(0.30, 0.34, 0.16), uDetail),
+                  smoothstep(0.55, 0.75, flecks + 0.3*mottle - 0.15) * mix(0.75, 0.4, uDetail));
+        bed *= 1.0 - 0.25 * halo;
+        // Flaque : bord clair (eau peu profonde sur le sable), milieu bleu qui reflète le ciel
+        vec3 pud = mix(vec3(0.24, 0.27, 0.24), vec3(0.08, 0.24, 0.36), deep);
+        pud += 0.10 * smoothstep(0.4, 0.8, nNoise(q * 6.0 + uTime * 0.3)) * deep;   // petits reflets qui bougent
+        bed = mix(bed, pud, puddle);                       // flaque : reflet du ciel
+        sand = mix(sand, bed, seabed);
 
         sand *= 1.0 - vReefShade * (0.92 + 0.15*(flecks - 0.5));
 
@@ -225,7 +271,7 @@ export function createIsland() {
         float maxReach = 0.22 * strength;
         float lip = (nFbm(vec2(ang * 22.0, uTime * 0.25)) - 0.5) * 0.035;      // front irrégulier
         float reach = 0.22 * strength * run + lip * strength;
-        float beach = (1.0 - cover) * (1.0 - ash) * smoothstep(-0.05, 0.02, h);
+        float beach = (1.0 - cover) * (1.0 - ash) * smoothstep(-0.05, 0.02, h) * (1.0 - smoothstep(-0.02, -0.2, uSea)); // pas de vagues sur le rivage quand la mer s'est retirée
         float dEdge = reach - h;                                    // > 0 : sous la nappe
         float sheet = smoothstep(0.0, 0.012, dEdge) * beach;
 
@@ -250,7 +296,12 @@ export function createIsland() {
 
         // Relief doux pour limiter le scintillement après compression vidéo.
         float groundH = mix(0.013*ripples + 0.016*flecks, 0.027*mottle + 0.024*flecks, cover);
+        // Films : petit relief des grains et des rides visible de près ; rides de courant sur le fond découvert
+        groundH += (1.0 - cover) * (near1 * (0.006 * ridge + 0.003 * g1) + near2 * 0.0015 * g2);
+        groundH += seabed * uDetail * (0.004 * bedRip) * (1.0 - puddle);
         float groundRough = mix(mix(0.91, 0.39, wet), 0.1, max(sheet, mark * 0.6));  // eau et sable mouillé brillants
+        groundRough = mix(groundRough, mix(0.18 + 0.3 * flecks, 0.5 + 0.2 * flecks, uDetail), seabed);                       // fond découvert qui luit
+        groundRough = mix(groundRough, 0.22, seabed * puddle);                              // flaques : miroir
         groundH *= 1.0 - sheet * 0.8;`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = groundRough;')
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = groundPerturb(-vViewPosition, normal, groundH);');

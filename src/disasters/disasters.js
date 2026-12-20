@@ -12,6 +12,8 @@ export function createDisasters({ scene, players, banner }) {
   const all = [createTsunami(scene, zone, players), createEruption(scene, zone, players)]; // requin : étape 6
 
   let state = 'idle', current = null, nextAt = CONFIG.disasterInterval, warnEnd = 0, force = false;
+  let auto = true;   // false en mode cinéma : seules les catastrophes imposées arrivent
+  let forced = null; // mode cinéma : { kind: 'tsunami' | 'eruption', opts } imposés à la prochaine annonce
   let lastCount = -1;
   let count = 0; // catastrophes déjà passées dans la vague en cours (la difficulté monte)
   let calmEnd = 0;
@@ -29,8 +31,10 @@ export function createDisasters({ scene, players, banner }) {
     // Au hasard, mais jamais deux fois la même d'affilée
     const choices = all.filter((d) => d !== current);
     current = choices[Math.floor(Math.random() * choices.length)];
+    if (forced) current = all[forced.kind === 'eruption' ? 1 : 0]; // catastrophe imposée (mode cinéma)
     const diff = difficulty(count++);
-    current.prepare(diff);
+    current.prepare(diff, forced?.opts);
+    forced = null;
     players.setDanger(zone.inside, diff.reactionDelay);
     state = 'warning';
     warnEnd = t + CONFIG.disasterWarning;
@@ -52,7 +56,7 @@ export function createDisasters({ scene, players, banner }) {
         return;
       }
       if (waitShown) { banner.hide(); waitShown = ''; } // assez de monde : la partie reprend
-      if (force || t >= nextAt) { force = false; announce(t); }
+      if (force || (auto && t >= nextAt)) { force = false; announce(t); }
     } else if (state === 'warning') {
       u.uWarn.value = Math.min(1, u.uWarn.value + dt * 3);
       const left = Math.ceil(warnEnd - t);
@@ -98,10 +102,13 @@ export function createDisasters({ scene, players, banner }) {
     // Nombre de joueurs en vie : sous CONFIG.minPlayers, plus de nouvelle catastrophe (celle en cours finit)
     setPlayers(n) { waiting = n < CONFIG.minPlayers ? n : null; },
     // Touche D du simulateur : déclenche une catastrophe tout de suite (même pendant l'accalmie)
-    force() {
+    // kind (facultatif, mode cinéma) : 'tsunami' ou 'eruption', opts passés à prepare (ex. { side: 0 })
+    force(kind, opts) {
       if (state === 'calm') { count = 0; state = 'idle'; }
-      if (state === 'idle') force = true;
+      if (state === 'idle') { force = true; if (kind) forced = { kind, opts }; }
     },
+    setAuto(on) { auto = on; },
+    zone, // nappe de la zone (le mode cinéma cache le rouge)
     // Niveau de la vague (1 = début) pour l'affichage
     get level() { return count; },
   };

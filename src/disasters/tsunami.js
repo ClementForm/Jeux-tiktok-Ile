@@ -2,7 +2,7 @@
 // puis l'eau se retire. Les persos encore dans la zone quand l'eau les atteint ont
 // diff.eliminationRate de chances d'être emportés (voir CONFIG.difficulty).
 import * as THREE from 'three';
-import { islandDist, ISLAND, NOISE_GLSL } from '../world/island.js';
+import { islandDist, ISLAND, NOISE_GLSL, GROUND_DETAIL } from '../world/island.js';
 import { CONFIG } from '../config.js';
 
 // Côtés d'où peut venir la vague : de face ou en diagonale (de derrière, le volcan la cacherait ;
@@ -29,7 +29,7 @@ export function createTsunami(scene, zone, players) {
 
   let dir = new THREE.Vector2(0, 1), c = 0, dStart = 0, dEnd = 0, startT = 0, lastT = 0;
   const touched = new Set();
-  let swept = 0, diff = null, crashed = false;
+  let swept = 0, diff = null, crashed = false, mist = 0;
   const tmp = new THREE.Vector3();
 
   // Lance des embruns depuis la lèvre de la vague (count gouttes, force = vitesse vers le haut)
@@ -48,9 +48,10 @@ export function createTsunami(scene, zone, players) {
     hint: 'Fuyez la zone rouge !',
 
     // Annonce : choisit le côté et la zone (part diff.zoneShare des endroits praticables)
-    prepare(difficulty) {
+    // opts.side (mode cinéma) : indice dans SIDES (0 = de face), sinon au hasard
+    prepare(difficulty, opts = {}) {
       diff = difficulty;
-      const [sx, sz] = SIDES[Math.floor(Math.random() * SIDES.length)];
+      const [sx, sz] = SIDES[opts.side ?? Math.floor(Math.random() * SIDES.length)];
       dir.set(sx, sz).normalize();
       const dots = walkable.map(([x, z]) => x * dir.x + z * dir.y).sort((a, b) => a - b);
       c = dots[Math.floor(dots.length * (1 - diff.zoneShare))];
@@ -93,7 +94,17 @@ export function createTsunami(scene, zone, players) {
         zone.uniforms.uFront.value = front;
 
         // Embruns arrachés à la crête, puis grande gerbe quand la vague s'écrase
-        if (!crashed && k > 0.78) { crashed = true; emit(16, 1.3, grow * 0.6); }
+        if (!crashed && k > 0.78) { crashed = true; emit(GROUND_DETAIL.value ? 40 : 16, 1.3, grow * 0.6); }
+        // Films : le vent arrache en continu un voile d'embruns à la crête, qui part vers l'arrière
+        if (GROUND_DETAIL.value && k < 0.8) {
+          mist += dt * 70;
+          for (; mist >= 1; mist--) {
+            const half = (WAVE_LEN / 2 - 6);
+            tmp.set((Math.random() * 2 - 1) * half, LIP.y * grow * (0.95 + Math.random() * 0.1), LIP.z - 0.4);
+            wave.localToWorld(tmp);
+            spray.add(tmp, dir.x, dir.y, 0.45 + Math.random() * 0.3, 3.2);
+          }
+        }
 
         // Les persos atteints par l'eau dans la zone : emportés ou épargnés
         for (const p of players.alive()) {
@@ -166,7 +177,7 @@ function makeWave() {
   geo.setIndex(idx);
   geo.computeVertexNormals();
 
-  const uniforms = { uTime: { value: 0 } };
+  const uniforms = { uTime: { value: 0 }, uDetail: GROUND_DETAIL };   // uDetail = 1 dans les films (vague détaillée)
   const mat = new THREE.MeshStandardMaterial({
     roughness: 0.45, metalness: 0, transparent: true, side: THREE.DoubleSide, envMapIntensity: 0.25,
   });
@@ -175,20 +186,34 @@ function makeWave() {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
         attribute float prof, along;
-        uniform float uTime;
-        varying float vProf, vAlong, vX, vWY;`)
+        uniform float uTime, uDetail;
+        varying float vProf, vAlong, vX, vWY;
+        ${NOISE_GLSL}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vProf = prof; vAlong = along; vX = position.x;
         // Houle qui court le long de la crête et lèvre qui bouillonne
         float body = smoothstep(0.15, 0.55, prof);
         transformed.y += 0.09 * sin(position.x * 0.8 + uTime * 4.0) * body;
         transformed.z += 0.12 * sin(position.x * 1.7 + uTime * 6.0) * smoothstep(0.55, 0.75, prof);
+        // Films : crête irrégulière qui bouillonne (bosses d'écume le long de la lèvre)
+        float boil = nFbm(vec2(position.x * 1.3 - uTime * 0.7, prof * 5.0 + uTime * 0.9)) - 0.5;
+        transformed.y += uDetail * 0.35 * boil * smoothstep(0.42, 0.62, prof) * (1.0 - smoothstep(0.75, 0.9, prof));
+        transformed.z += uDetail * 0.22 * boil * smoothstep(0.5, 0.7, prof);
         vWY = (modelMatrix * vec4(transformed, 1.0)).y;`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
-        uniform float uTime;
+        uniform float uTime, uDetail;
         varying float vProf, vAlong, vX, vWY;
-        ${NOISE_GLSL}`)
+        ${NOISE_GLSL}
+        // Relief fin (stries) qui accroche la lumière du soleil : normale inclinée sans géométrie en plus
+        vec3 wavePerturb(vec3 pos, vec3 n, float h) {
+          vec3 dpdx = dFdx(pos), dpdy = dFdy(pos);
+          float dhdx = dFdx(h), dhdy = dFdy(h);
+          vec3 r1 = cross(dpdy, n), r2 = cross(n, dpdx);
+          float det = dot(dpdx, r1);
+          vec3 grad = sign(det) * (dhdx * r1 + dhdy * r2);
+          return normalize(abs(det) * n - grad);
+        }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         float t = uTime;
         // Corps : profond en bas, turquoise lumineux vers la crête, un peu plus sombre sous la lèvre
@@ -209,14 +234,50 @@ function makeWave() {
         // Extrémités : la vague se dissout en écume
         float ends = 1.0 - abs(vAlong);
         foam = max(foam, (1.0 - smoothstep(0.1, 0.3, ends)) * smoothstep(0.4, 0.55, n));
-        diffuseColor.rgb = mix(water, vec3(1.0), foam);
+        // --- Films : vague détaillée (la caméra voit surtout la FACE AVANT : vProf 0,68 lèvre -> 1 pied) ---
+        float fine = nFbm(vec2(vX * 2.4, vProf * 20.0 - t * 3.2));                      // stries fines
+        float face = smoothstep(0.66, 0.74, vProf);                                     // face avant (sous la lèvre)
+        float fy = clamp((vProf - 0.7) / 0.3, 0.0, 1.0);                                // 0 sous la lèvre -> 1 au pied
+        // Face : turquoise lumineux sous la lèvre (la lumière traverse l'eau fine), bleu profond au pied
+        vec3 faceC = mix(vec3(0.06, 0.62, 0.64), vec3(0.0, 0.1, 0.3), smoothstep(0.0, 0.6, fy));
+        faceC *= 0.86 + 0.28 * fine;
+        // Coulées d'écume qui descendent de la crête et se défont sur la face
+        float runN = nFbm(vec2(vX * 2.8, vProf * 7.0 - t * 2.2));
+        float runs = smoothstep(0.62, 0.72, runN + 0.18 * (1.0 - fy)) * (1.0 - smoothstep(0.05, 0.35, fy)) * face * 0.55;
+        // Dentelle d'écume : filaments sur toute la face
+        float lace = nFbm(vec2(vX * 1.9 + t * 0.2, vProf * 30.0 - t * 3.5) + fine * 0.7);
+        float laceFoam = smoothstep(0.585, 0.6, lace) * (1.0 - smoothstep(0.615, 0.635, lace)) * face * (1.0 - smoothstep(0.2, 0.6, fy)) * 0.5;
+        // Dos de la vague : lumière qui traverse sous la crête
+        float trans = smoothstep(0.32, 0.47, vProf) * (1.0 - smoothstep(0.5, 0.58, vProf));
+        vec3 waterD = mix(water * (0.88 + 0.24 * fine), vec3(0.10, 0.85, 0.78), trans * 0.5);
+        waterD = mix(waterD, faceC, face);
+        waterD = mix(waterD, vec3(0.45, 0.9, 0.88), runs * 0.7);   // coulées : eau plus claire qui dévale la face
+        // Écume de crête texturée (bulles), ombrée en bleu-gris côté face
+        float bub = nNoise(vec2(vX * 9.0, vProf * 60.0 - t * 5.0));
+        vec3 foamC = mix(vec3(0.8, 0.92, 0.96), vec3(1.0), 0.5 + 0.5 * bub);
+        foamC = mix(foamC, vec3(0.7, 0.88, 0.92), face * 0.4);
+        // La bande blanche de crête se déchire en bas (bord irrégulier) au lieu d'un ruban uni
+        float clump = nFbm(vec2(vX * 1.4 + t * 0.1, vProf * 9.0 - t * 1.5)) + 0.35 * nNoise(vec2(vX * 5.0, vProf * 30.0 - t * 3.0));
+        float torn = smoothstep(0.5, 0.62, clump);   // paquets de mousse ronds (pas des franges fines)
+        // Bord bas de l'écume net et découpé en paquets (pas de fondu gris sur la face)
+        float edge = 0.6 + 0.06 * smoothstep(0.35, 0.75, clump);
+        float crestD = smoothstep(0.5, 0.55, vProf) * (1.0 - smoothstep(edge - 0.012, edge + 0.012, vProf));
+        float foamD = crestD;   // (dentelle retirée : elle faisait des éclairs)
+        foamD = max(foamD, (1.0 - smoothstep(0.1, 0.3, ends)) * smoothstep(0.4, 0.55, n));
+        water = mix(water, waterD, uDetail);
+        foam = mix(foam, foamD, uDetail);
+        diffuseColor.rgb = mix(water, mix(vec3(1.0), foamC, uDetail), foam);
+        float wFine = fine * uDetail;
         diffuseColor.a *= smoothstep(0.0, 0.22, ends + (n - 0.5) * 0.15) * smoothstep(-0.2, 0.5, vWY);
-        float wFoam = foam, wLit = lit;`)
+        float wFoam = foam, wLit = lit + uDetail * (trans * 0.8 + face * (1.0 - fy) * (1.0 - fy) * 0.35);`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        roughnessFactor = mix(0.4, 0.9, wFoam);`)
+        roughnessFactor = mix(mix(0.4, 0.18, uDetail), 0.9, wFoam);   // films : eau plus brillante (reflets)`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        normal = wavePerturb(-vViewPosition, normal, wFine * 0.06 * (1.0 - wFoam));`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         // Lumière qui traverse le haut de la vague
-        totalEmissiveRadiance += vec3(0.05, 0.3, 0.3) * wLit * (1.0 - wFoam);`);
+        totalEmissiveRadiance += vec3(0.05, 0.3, 0.3) * wLit * (1.0 - wFoam);
+        totalEmissiveRadiance += uDetail * wFoam * vec3(0.1, 0.12, 0.14);   // films : écume lumineuse même à l'ombre`);
   };
 
   const wave = new THREE.Mesh(geo, mat);
@@ -232,7 +293,7 @@ function makeWave() {
 function createSpray(scene) {
   const tex = foamTexture();
   const pool = [];
-  for (let i = 0; i < 48; i++) {
+  for (let i = 0; i < 220; i++) {   // 48 suffisent en jeu ; les films en lancent beaucoup plus (voile d'embruns)
     const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0 }));
     s.visible = false;
     s.userData = { age: 0, life: 1, vx: 0, vy: 0, vz: 0, size: 1 };
@@ -242,7 +303,7 @@ function createSpray(scene) {
   let next = 0;
   return {
     // Nouvelle goutte en p, poussée dans la direction (dx, dz)
-    add(p, dx, dz, force) {
+    add(p, dx, dz, force, big = 1) {
       const s = pool[next];
       next = (next + 1) % pool.length;
       const d = s.userData;
@@ -252,7 +313,7 @@ function createSpray(scene) {
       d.vy = (2.5 + Math.random() * 2.5) * force;
       d.age = 0;
       d.life = 0.9 + Math.random() * 0.6;
-      d.size = (0.6 + Math.random() * 0.5) * force;
+      d.size = (0.6 + Math.random() * 0.5) * force * big;
       s.position.copy(p);
       s.material.rotation = Math.random() * Math.PI * 2;
       s.visible = true;

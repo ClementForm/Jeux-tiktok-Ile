@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <title>Photo de profil (temporaire)</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+    #game { position: relative; width: 100vw; height: 100vh; }
+    #game canvas { display: block; width: 100%; height: 100%; }
+  </style>
+</head>
+<body>
+  <div id="game"></div>
+  <script type="module">
+    // Photo de profil : la vraie scène du jeu (île, mer, volcan, palmiers) + le requin qui jaillit, caméra rapprochée
+    import * as THREE from 'three';
+    import { createScene } from '/src/world/scene.js';
+    import { createIsland } from '/src/world/island.js';
+    import { createSea } from '/src/world/sea.js';
+    import { createDecor } from '/src/world/decor.js';
+    import { createVolcano } from '/src/world/volcano.js';
+    import { loadModel } from '/src/world/models.js';
+
+    const P = Object.fromEntries(new URLSearchParams(location.search));
+    const num = (k, d) => (P[k] !== undefined ? Number(P[k]) : d);
+    const container = document.getElementById('game');
+    const { renderer, composer, scene, camera } = createScene(container);
+    const sea = createSea();
+    scene.add(createIsland(), sea);
+    const decor = await createDecor();
+    scene.add(decor);
+    const volcano = await createVolcano();
+    scene.add(volcano);
+
+    const shark = await loadModel('requin');
+    const root = new THREE.Group();
+    root.add(shark);
+    root.rotation.order = 'YXZ';
+    root.scale.setScalar(num('s', 2.2));
+    root.position.set(num('x', 2), num('y', 2.2), num('z', 13.5));
+    root.rotation.set(-num('pitch', 0.5), num('yaw', -0.7), num('roll', 0.15));
+    shark.getObjectByName('machoire').rotation.x = num('jaw', 0.8);
+    scene.add(root);
+
+    // Gerbe d'eau : bouffées d'écume douces (sprites, comme les effets du jeu)
+    const c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const cx2 = c.getContext('2d');
+    const grad = cx2.createRadialGradient(32, 32, 0, 32, 32, 32);
+    grad.addColorStop(0, 'rgba(255,255,255,1)');
+    grad.addColorStop(0.5, 'rgba(255,255,255,0.75)');
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    cx2.fillStyle = grad;
+    cx2.fillRect(0, 0, 64, 64);
+    const puff = new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthWrite: false });
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    const wx = num('wx', root.position.x), wz = num('wz', root.position.z + 1);
+    for (let i = 0; i < num('n', 40); i++) {
+      const a = rnd() * Math.PI * 2, r = rnd() * 2.6;
+      const sp = new THREE.Sprite(puff);
+      sp.scale.setScalar((0.5 + rnd() * 1.1) * num('ps', 1));
+      sp.position.set(wx + Math.cos(a) * r, 0.2 + rnd() * 1.8 * (1 - r / 3), wz + Math.sin(a) * r * 0.6);
+      scene.add(sp);
+    }
+
+    camera.fov = num('fov', 35);
+    camera.position.set(num('cx', -4), num('cy', 9), num('cz', 32));
+    camera.lookAt(num('tx', 0), num('ty', 3), num('tz', 2));
+    camera.updateProjectionMatrix();
+
+    const clock = new THREE.Clock();
+    renderer.setAnimationLoop(() => {
+      const t = clock.getElapsedTime();
+      sea.userData.update(t);
+      decor.userData.update?.(t);
+      volcano.userData.update?.(t);
+      composer.render();
+    });
+    window.ready = true;
+  </script>
+</body>
+</html>

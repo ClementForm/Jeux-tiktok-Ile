@@ -17,11 +17,12 @@ export const CONFIG = {
   // Difficulté qui monte dans une vague : chaque catastrophe est plus dure que la précédente
   // [valeur au niveau 1, ajout à chaque niveau, maximum]
   difficulty: {
-    eliminationRate: [0.25, 0.15, 1], // chances d'être éliminé si la catastrophe vous atteint
-    zoneShare: [0.35, 0.05, 0.6],     // tsunami : part de l'île touchée
-    circles: [5, 1.5, 12],            // éruption : nombre de cercles
-    circleRadius: [2, 0.12, 2.6],     // éruption : rayon des cercles
-    reactionDelay: [0, 0.3, 1.5],     // secondes de réaction en plus (les persos paniquent)
+    // Un peu plus dur depuis le 19/12/2026 (avant : [0.25, 0.15, 1], [0.35, 0.05, 0.6], [5, 1.5, 12], [2, 0.12, 2.6], [0, 0.3, 1.5])
+    eliminationRate: [0.35, 0.15, 1], // chances d'être éliminé si la catastrophe vous atteint
+    zoneShare: [0.4, 0.06, 0.65],     // tsunami : part de l'île touchée
+    circles: [6, 1.5, 13],            // éruption : nombre de cercles
+    circleRadius: [2.2, 0.12, 2.8],   // éruption : rayon des cercles
+    reactionDelay: [0.2, 0.3, 1.6],   // secondes de réaction en plus (les persos paniquent)
   },
   fleeSpeed: 0.75,           // fuite bras en l'air, moins rapide que la marche : les likes font la différence
   tsunami: {
@@ -52,6 +53,9 @@ export const CONFIG = {
     approach: 2,  // durée de l'approche de l'aileron dans la mer avant le saut (s)
   },
 
+  // Sons (de 0 à 1) : volume général, puis dosage de l'ambiance (vagues, vent, oiseaux) et de la musique (0 = coupée)
+  audio: { volume: 0.7, ambiance: 0.55, music: 1 },
+
   // Rendu
   maxPixelRatio: 1.5,
   bloom: { strength: 0.28, radius: 1.0, threshold: 1.0 }, // seuil haut : seule la lave brille ; radius 1 = halo serré
@@ -60,7 +64,8 @@ export const CONFIG = {
   camera: { fov: 40, position: [0, 30, 46], target: [0, 0, -2] },
 
   // Modèles .glb présents dans public/models/ (les autres sont générés en code)
-  glbModels: ['palmier', 'rocher', 'volcan', 'perso', 'requin'],
+  glbModels: ['palmier', 'rocher', 'volcan', 'perso', 'requin',
+    'hotel', 'parasol', 'parasol2', 'transat', 'bateau', 'colline', 'perso_fille', 'perso_adulte', 'perso_adulte_fille', 'classe', 'pupitre', 'sieges', 'cabine', 'avion', 'arbre_jungle', 'arbre_jungle2', 'fougere', 'bananier', 'cabane', 'pirogue', 'perso_adulte_fille_lunettes'], // à partir d'hotel : vidéos (mode cinéma)
 
   // Joueurs
   player: {

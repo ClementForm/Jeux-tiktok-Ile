@@ -1,6 +1,7 @@
 // Joueurs : le perso (perso.glb, modélisé dans Blender) affiché avec des InstancedMesh.
-// Une géométrie et un matériau par partie du corps, partagés par tous les joueurs :
-// 6 appels de dessin quel que soit le nombre de joueurs.
+// Deux looks tirés du pseudo : garçon (perso.glb) ou fille (perso_fille.glb : frange, queue de cheval, robe).
+// Une géométrie et un matériau par partie du corps et par look, partagés par tous les joueurs :
+// 12 appels de dessin quel que soit le nombre de joueurs.
 // Le t-shirt et le bandeau (partie « teinte ») prennent la couleur du joueur.
 // Les pseudos sont des sprites dessinés dans un canvas, rendus par-dessus la scène.
 import * as THREE from 'three';
@@ -9,6 +10,7 @@ import { heightAt, islandDist, ISLAND } from '../world/island.js';
 import { CONFIG } from '../config.js';
 
 const PARTS = ['fixe', 'teinte', 'bras_g', 'bras_d', 'jambe_g', 'jambe_d'];
+const LOOKS = ['perso', 'perso_fille']; // garçon / fille (choisi d'après le pseudo, voir lookOf)
 
 // Apparition : le perso tombe du ciel, s'écrase un peu en touchant le sol puis rebondit
 const FALL = 0.35;      // durée de la chute (s)
@@ -19,22 +21,31 @@ const SWEPT = 1.8;      // durée de l'animation d'un perso éliminé avant d'ê
 
 export async function createPlayers() {
   const { max, scale, labelHeight } = CONFIG.player;
-  const model = await loadModel('perso');
-  model.updateMatrixWorld(true);
-
-  // Une InstancedMesh par partie ; « local » = position de la partie dans le perso (pivot des membres)
+  // Un « kit » par look : une InstancedMesh par partie ; « local » = position de la partie dans le perso (pivot des membres)
   const group = new THREE.Group();
-  const parts = {};
-  for (const name of PARTS) {
-    const src = model.getObjectByName(name);
-    const mesh = new THREE.InstancedMesh(src.geometry, src.material, max);
-    mesh.count = 0;
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    mesh.frustumCulled = false; // les joueurs couvrent toute l'île
-    if (name === 'teinte') mesh.setColorAt(0, new THREE.Color()); // crée les couleurs d'instance
-    parts[name] = { mesh, local: src.matrixWorld.clone() };
-    group.add(mesh);
+  const kits = [];
+  for (const look of LOOKS) {
+    const model = await loadModel(look);
+    model.updateMatrixWorld(true);
+    const parts = {};
+    for (const name of PARTS) {
+      const src = model.getObjectByName(name);
+      // Le visage a des formes de morphing (expressions des vidéos) : inutiles en jeu, on les retire
+      let geometry = src.geometry;
+      if (Object.keys(geometry.morphAttributes).length) {
+        geometry = geometry.clone();
+        geometry.morphAttributes = {};
+      }
+      const mesh = new THREE.InstancedMesh(geometry, src.material, max);
+      mesh.count = 0;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.frustumCulled = false; // les joueurs couvrent toute l'île
+      if (name === 'teinte') mesh.setColorAt(0, new THREE.Color()); // crée les couleurs d'instance
+      parts[name] = { mesh, local: src.matrixWorld.clone() };
+      group.add(mesh);
+    }
+    kits.push({ parts, count: 0 });
   }
 
   // Scène des pseudos : dessinée après le post-processing (pas de brume, de bloom ni de tone mapping)
@@ -55,6 +66,7 @@ export async function createPlayers() {
     const player = {
       name, x, z, y: heightAt(x, z),
       color: new THREE.Color(color),
+      kit: lookOf(name),              // look garçon (0) ou fille (1)
       yaw: 0,                         // 0 = regarde la caméra
       phase: Math.random() * Math.PI * 2,
       born: now,
@@ -248,14 +260,15 @@ export async function createPlayers() {
     const dt = Math.min(0.1, t - now);
     now = t;
     if (running) clock += dt;
-    const tint = parts.teinte.mesh;
+    for (const k of kits) k.count = 0;
     // Retire ceux dont l'animation d'élimination est finie
     for (let i = list.length - 1; i >= 0; i--) {
       if (list[i].dead >= 0 && t - list[i].dead > SWEPT) remove(list[i]);
     }
     for (let i = 0; i < list.length; i++) {
       const p = list[i];
-      if (p.dead >= 0) { drawSwept(p, i, t, dt); continue; }
+      const kit = kits[p.kit], slot = kit.count++; // place du joueur dans les InstancedMesh de son look
+      if (p.dead >= 0) { drawSwept(p, kit, slot, t, dt); continue; }
       // Attente : respiration (léger étirement vertical) et bras qui se balancent doucement
       const breathe = Math.sin(t * 2.4 + p.phase);
 
@@ -282,7 +295,7 @@ export async function createPlayers() {
       base.compose(pos, quat, size);
 
       for (const name of PARTS) {
-        const part = parts[name];
+        const part = kit.parts[name];
         m.multiplyMatrices(base, part.local);
         const side = name.endsWith('_g') ? 1 : -1;
         if (name.startsWith('bras')) {
@@ -296,9 +309,9 @@ export async function createPlayers() {
           rot.makeRotationX(side * swing * walk * (0.55 + 0.35 * run));
           m.multiply(rot);
         }
-        part.mesh.setMatrixAt(i, m);
+        part.mesh.setMatrixAt(slot, m);
       }
-      tint.setColorAt(i, p.color);
+      kit.parts.teinte.mesh.setColorAt(slot, p.color);
 
       // Pseudo au-dessus de la tête : il « pope » quand le perso touche le sol
       const pop = backOut(Math.min(1, Math.max(0, (age - FALL) / LABEL_POP)));
@@ -326,16 +339,19 @@ export async function createPlayers() {
         p.badge.position.y -= labelHeight * 0.03;
       }
     }
-    for (const name of PARTS) {
-      const mesh = parts[name].mesh;
-      mesh.count = list.length;
-      mesh.instanceMatrix.needsUpdate = true;
+    for (const kit of kits) {
+      for (const name of PARTS) {
+        const mesh = kit.parts[name].mesh;
+        mesh.count = kit.count;
+        mesh.instanceMatrix.needsUpdate = true;
+      }
+      const tint = kit.parts.teinte.mesh;
+      if (tint.instanceColor) tint.instanceColor.needsUpdate = true;
     }
-    if (tint.instanceColor) tint.instanceColor.needsUpdate = true;
   }
 
   // Perso emporté : glisse avec l'eau en tournoyant, bascule, s'enfonce et rétrécit ; le pseudo s'efface
-  function drawSwept(p, i, t, dt) {
+  function drawSwept(p, kit, slot, t, dt) {
     const k = (t - p.dead) / SWEPT;
     const slow = Math.max(0, 1 - k);
     p.x += p.vx * slow * dt;
@@ -365,15 +381,15 @@ export async function createPlayers() {
     size.setScalar(scale * Math.max(0.001, shrink));
     base.compose(pos, quat, size);
     for (const name of PARTS) {
-      const part = parts[name];
+      const part = kit.parts[name];
       m.multiplyMatrices(base, part.local);
       if (name.startsWith('bras')) {
         rot.makeRotationZ((name.endsWith('_g') ? 1 : -1) * (2.4 + 0.4 * Math.sin(t * 20)));
         m.multiply(rot);
       }
-      part.mesh.setMatrixAt(i, m);
+      part.mesh.setMatrixAt(slot, m);
     }
-    parts.teinte.mesh.setColorAt(i, blast ? charred : p.color);
+    kit.parts.teinte.mesh.setColorAt(slot, blast ? charred : p.color);
     p.badge.visible = false;
     p.label.material.opacity = Math.max(0, 1 - k * 1.5);
     p.label.position.set(p.x, pos.y + 0.8 * scale * shrink + 0.08, p.z);
@@ -431,6 +447,13 @@ function backOut(k) {
 }
 
 // Couleur du joueur : toujours la même pour un pseudo donné
+// Look d'un joueur d'après son pseudo (toujours le même pour un pseudo) : environ moitié garçons, moitié filles
+function lookOf(name) {
+  let h = 7;
+  for (const ch of name) h = (h * 131 + ch.charCodeAt(0)) >>> 0;
+  return (h >>> 5) % LOOKS.length;
+}
+
 function colorOf(name) {
   let h = 0;
   for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;

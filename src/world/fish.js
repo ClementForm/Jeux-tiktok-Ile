@@ -4,7 +4,7 @@ import { heightAt, islandDist, seeded, ISLAND, WIND_TIME, REEFS } from './island
 
 // Le museau pointe vers +X. Corps, yeux et nageoires partagent un maillage.
 // kind : 'gold' (doré), 'blue' (azur) ou 'clown' (poisson-clown orange à bandes blanches)
-function fishGeometry(kind) {
+export function fishGeometry(kind) {
   const blue = kind === 'blue', clown = kind === 'clown';
   const pos = [], colors = [], indices = [];
   const color = (hex) => new THREE.Color(hex);

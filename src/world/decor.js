@@ -58,8 +58,11 @@ export async function createDecor() {
   }
 
   group.add(createGroundCover(palms, rocks));
-  group.add(createCorals()); // coraux dans le lagon
+  const corals = createCorals(); // coraux dans le lagon
+  corals.name = 'coraux';        // le mode cinéma peut les cacher
+  group.add(corals);
   const fish = createFish();
+  fish.name = 'poissons'; // le mode cinéma les cache quand la mer se retire
   group.add(fish);
 
   // Balancement des couronnes au vent

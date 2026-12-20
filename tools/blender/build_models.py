@@ -539,7 +539,18 @@ def save_volcano(volcano, mat):
 
 
 # ---------------------------------------------------------------- Naufragé
-def build_perso():
+def build_perso(fille=False, adulte=False, expr=None, capture=False, lunettes=False):
+    """Perso du jeu. Variantes des vidéos : fille=True ajoute une queue de cheval,
+    adulte=True change les proportions (tête plus petite, buste et jambes plus longs).
+    Le visage porte 3 formes de morphing (shape keys -> morph targets Three.js), mélangées en douceur
+    par le mode cinéma : 'peur' (bouche en O, sourcils inquiets, petites pupilles, goutte de sueur),
+    'cri' (grande bouche ovale avec la langue) et 'cligne' (yeux fermés).
+    expr + capture=True : ne construit que les sommets de la partie « fixe » pour cette expression
+    (même nombre de sommets que le visage neutre)."""
+    if not capture:
+        keys = {e: build_perso(fille, adulte, e, capture=True, lunettes=lunettes) for e in ('peur', 'cri', 'cligne')}
+    peur = expr in ('peur', 'cri')
+    blink = expr == 'cligne'
     reset()
     root = empty('perso')
     fixed = white_material('perso_fixe', rough=.8)
@@ -593,27 +604,29 @@ def build_perso():
 
     # La tête est construite autour de son centre puis relevée vers la caméra.
     # Les joues rosissent sous les yeux et les cheveux enveloppent la nuque.
+    HEAD, FACE = 44, 12   # côtés de la tête ; pas angulaires sur le visage (le reste = cheveux de la nuque)
     def hairline(y, j):
         # Deux sommets proches à chaque tempe pour une limite de couleur nette.
-        side = min(j, 22-j)
+        half = HEAD // 2
+        side = min(j, HEAD-j)
         edge = math.radians(69 + max(0, -y-53)*.48 - 7*math.exp(-((y+47)/24)**2))
-        a = edge * side/6 if side <= 6 else edge + .018 + (math.pi-edge-.018)*(side-7)/4
-        return a if j < 11 else -a
+        a = edge * side/FACE if side <= FACE else edge + .018 + (math.pi-edge-.018)*(side-FACE-1)/(half-FACE-1)
+        return a if j < half else -a
 
     def complexion(p, col, a):
-        if abs(a) > hairline(p.y, 6) + .009:
+        if abs(a) > hairline(p.y, FACE) + .009:
             return mix(*hair, (p.y + 175) / 340)
         blush = math.exp(-((abs(p.x)-128)/39)**2 - ((p.y+64)/32)**2)
         return mix(col, lin('ff604d'), .9 * blush) * (1 - .27*smooth(0, 60, p.y))
 
-    loft('fixe', 22, [
-        (-180, 0, 0), (-172, 81, 74), (-149, 143, 124),
-        (-118, 178, 150), (-87, 196, 169), (-50, 206, 181), (0, 209, 184),
-        (64, 199, 175)
+    loft('fixe', HEAD, [
+        (-180, 0, 0), (-172, 81, 74), (-162, 115, 99), (-149, 143, 124), (-134, 163, 139),
+        (-118, 178, 150), (-103, 189, 161), (-87, 196, 169), (-50, 206, 181), (0, 209, 184),
+        (34, 206, 181), (64, 199, 175)
     ], skin, paint=complexion, angles=hairline)
     for s in (-1, 1):
-        loft('fixe', 9, [
-            (-23, 0, 0), (13, 43, 44), (44, 32, 33), (50, 0, 0)
+        loft('fixe', 14, [
+            (-23, 0, 0), (-8, 34, 35), (13, 43, 44), (32, 40, 41), (44, 32, 33), (50, 0, 0)
         ], skin, lambda p: Vector((s*(201+p.x), p.z-49, p.y)),
              paint=lambda p, col, a: lin('ef7b50') if p.y == 50 else col)
 
@@ -623,12 +636,14 @@ def build_perso():
         scale = 1 + .027*math.sin(phase)
         return Vector((p.x*scale, p.y + 3*math.sin(phase), p.z*scale))
 
-    loft('fixe', 18, [
-        (78, 196, 170), (129, 194, 169),
-        (157, 165, 141, -6, 0), (181, 108, 91, -15, 0), (193, 0, 0, -33, 0)
+    loft('fixe', 30, [
+        (78, 196, 170), (129, 194, 169), (145, 183, 158, -3, 0),
+        (157, 165, 141, -6, 0), (171, 140, 118, -10, 0), (181, 108, 91, -15, 0), (189, 60, 50, -24, 0), (193, 0, 0, -33, 0)
     ], hair, wave, lambda p, col, a: col * (.92 + .26*math.sin(5*a + .019*p.y)))
-    for x, z, h, width in [(-50, 65, 213, 94), (72, 81, 198, 76)]:
-        loft('fixe', 8, [
+    # Mèches en pointe du garçon ; la fille a une frange douce à la place (plus bas)
+    locks = [] if fille else [(-50, 65, 213, 94), (72, 81, 198, 76)]
+    for x, z, h, width in locks:
+        loft('fixe', 12, [
             (118, width, 69, x+14, z), (h-43, width, 68, x, z+6),
             (h-13, width*.76, 51, x-33, z+5), (h, 0, 0, x-104, z-8)
         ], (lin('55221c'), lin('b35b28')))
@@ -637,15 +652,32 @@ def build_perso():
     def slant(p):
         return Vector((p.x, p.y - .055*p.x, p.z))
 
-    loft('teinte', 20, [
+    if fille:
+        # Couronne de cheveux qui recouvre la place du bandeau (sinon une bande sombre apparaît)
+        loft('fixe', 28, [
+            (30, 0, 0), (34, 214, 190), (60, 216, 192), (96, 206, 182), (118, 190, 166), (124, 0, 0)
+        ], hair, wave)
+        # Frange arrondie qui retombe sur le front, au-dessus des sourcils
+        loft('fixe', 20, [
+            (138, 0, 0, 0, 120), (128, 150, 52, 0, 135), (92, 168, 50, 0, 160),
+            (58, 150, 40, 0, 176), (44, 0, 0, 0, 180)
+        ], hair, paint=lambda p, col, a: col * (.9 + .25 * math.sin(6 * a)))
+        # Longs cheveux de chaque côté du visage, jusqu'aux épaules
+        for sx in (-1, 1):
+            loft('fixe', 12, [
+                (90, 0, 0, sx * 175, -35), (70, 52, 62, sx * 192, -40), (0, 50, 64, sx * 200, -45),
+                (-90, 46, 58, sx * 196, -50), (-170, 36, 46, sx * 182, -55), (-205, 0, 0, sx * 170, -58)
+            ], hair, paint=lambda p, col, a: col * (.9 + .2 * math.sin(3 * a)))
+    if not fille:
+      loft('teinte', 32, [
         (65, 0, 0), (45, 205, 180), (54, 221, 193),
         (112, 218, 190), (119, 173, 148)
-    ], cotton, slant, paint=lambda p, col, a: white if p.y == 112 else col)
-    loft('teinte', 5, [
+      ], cotton, slant, paint=lambda p, col, a: white if p.y == 112 else col)
+      loft('teinte', 5, [
         (24, 0, 0, 211, 5), (42, 31, 31, 213, 5),
         (78, 31, 31, 213, 5), (95, 0, 0, 211, 5)
-    ], cotton)
-    for dx, dy, dz in [(68, 100, -40), (104, 13, -65)]:
+      ], cotton)
+      for dx, dy, dz in [(68, 100, -40), (104, 13, -65)]:
         def tail(p):
             return Vector((213 + dx*p.y - .75*p.x, 61 + dy*p.y + .68*p.x, dz*p.y + p.z))
         loft('teinte', 6, [(0, 0, 0), (.34, 27, 21), (.72, 36, 24), (1, 0, 0)], cotton, tail)
@@ -662,16 +694,38 @@ def build_perso():
     # Yeux bombés orientés suivant la courbure du visage.
     for s in (-1, 1):
         def eye(p):
+            if blink:
+                p = Vector((p.x, p.y * .2 - 8, p.z * .05 - 6))   # œil écrasé et rentré sous la peau : il cligne (la paupière est tracée à part)
             return Vector((s*(80 + .924*p.x + .382*p.y), -38 + p.z,
                            164 - .382*p.x + .924*p.y + .135*p.z))
-        loft('fixe', 16, [
-            (-14, 49, 56), (6, 47, 54), (16, 0, 0)
-        ], (lin('edf5ff'), white), eye)
-        loft('fixe', 16, [(10, 34, 43), (21, 0, 0)], (ink, ink),
-             lambda p: eye(p + Vector((-5, 0, 3))),
-             paint=lambda p, col, a: mix(ink, lin('633025'), smooth(0, 41, -p.z)))
-        loft('fixe', 8, [(19, 11, 12), (22, 0, 0)],
-             (white, white), lambda p: eye(p + Vector((-5-s*10, 0, 19))))
+        # Blanc de l'œil : calotte sphérique (profil lisse, plus de cône à facettes)
+        dome = lambda x, z: 4 + 13 * math.sqrt(max(0, 1 - (x/48)**2 - (z/55)**2))
+        loft('fixe', 32, [(-14, 49, 56)] + [
+            (4 + 13*math.sin(math.radians(f)), 48*math.cos(math.radians(f)), 55*math.cos(math.radians(f)))
+            for f in (0, 20, 38, 54, 68, 80)] + [(17, 0, 0)], (lin('edf5ff'), white), eye)
+        # Pupille et reflet : collés à la surface de l'œil (hauteur recalculée point par point)
+        def on_eye(cx, cz, lift):
+            def place(p):
+                x, z = p.x + cx, p.z + cz
+                return eye(Vector((x, dome(x, z) + lift, z)))
+            return place
+        pr = .68 if peur else 1   # pupilles rétrécies par la peur
+        loft('fixe', 28, [(0, 34*pr, 43*pr), (0, 24*pr, 30*pr), (0, 12*pr, 15*pr), (0, 0, 0)], (ink, ink),
+             on_eye(-5, 3, 1.2), paint=lambda p, col, a: mix(ink, lin('633025'), smooth(0, 41*pr, -p.z)))
+        loft('fixe', 14, [(0, 11*pr, 12*pr), (0, 6*pr, 7*pr), (0, 0, 0)],
+             (white, white), on_eye(-5 - s*10*pr, 3 + 16*pr, 2.4))
+
+    if lunettes:
+        # Lunettes rondes à monture sombre (Juliane aujourd'hui) : un anneau devant chaque œil, un pont, deux branches.
+        # Elles ne bougent pas avec le clignement (même transformation que l'œil ouvert).
+        for s_ in (-1, 1):
+            def frame_xf(p, s_=s_):
+                return Vector((s_*(80 + .924*p.x + .382*p.y), -38 + p.z, 164 - .382*p.x + .924*p.y + .135*p.z))
+            loft('fixe', 32, [(19, 58, 62), (24, 58, 62), (24, 67, 71), (19, 67, 71), (19, 58, 62)], (ink, ink), frame_xf)
+            a0, a1 = Vector((s_*146, -34, 160)), Vector((s_*172, -30, 100))
+            d = a1 - a0
+            loft('fixe', 8, [(0, 3, 3), (1, 3, 3)], (ink, ink), lambda p, a0=a0, d=d: a0 + d*p.y + Vector((p.x, p.z, 0)))
+        loft('fixe', 8, [(-1, 3, 3), (1, 3, 3)], (ink, ink), lambda p: Vector((31*p.y, -35 + p.x + 4*(1 - p.y*p.y), 207 + p.z + 2*(1 - p.y*p.y))))
 
     verts, faces, colors = parts['fixe']
     # Traits courbes plaqués sur la surface.
@@ -687,17 +741,79 @@ def build_perso():
                 faces.append((n-4, n-2, n-1, n-3))
         return range(first, len(faces))
 
+    # Même nombre de points pour toutes les expressions (indispensable au morphing).
+    # Ce qui n'existe pas dans une expression (langue, goutte) est replié en un point caché dans la tête.
+    def face_z(x, y, lift=0):
+        return 153 + .61*(y+118) - 2.6*(x/34)**2 + lift + .12*max(0, -118 - y)
+    hidden = lambda y: (0, y, 120)
+
     def smile(t, edge):
+        if expr == 'cri':      # cri d'effroi : grande bouche ovale, coins tirés vers le bas
+            x, top = 27*t, -86 - 9*t*t
+            y = top if edge > 0 else top - 64*math.sqrt(max(0, 1 - t*t))
+            return x, y, face_z(x, y, 4)
+        if peur:               # petite bouche ouverte en O (bouche bée)
+            x = 25*t
+            y = -112 + edge*(21 + 4*edge)*math.sqrt(max(0, 1 - t*t))
+            return x, y, face_z(x, y, 1)
         y = -112 + 16*t*t + edge*(6 - 4*t**4)
         return 34*t, y, 153 + .61*(y+118) - 2.6*t*t
+    features = list(ribbon(16, smile, (lin('431420'), lin('691d25'))))
 
-    features = list(ribbon(6, smile, (lin('431420'), lin('691d25'))))
+    def tongue(t, edge):       # langue rose au fond de la bouche, seulement dans le cri
+        if expr != 'cri':
+            return hidden(-120)
+        x = 15*t
+        y = (-131 - 2*t*t) if edge > 0 else (-133 - 13*math.sqrt(max(0, 1 - t*t)))
+        return x, y, face_z(x, y, 5)
+    features.extend(ribbon(10, tongue, (lin('c8445e'), lin('e0687e'))))
+
+    def drop(t, edge):         # goutte de sueur près de l'œil (code de dessin animé : il a peur)
+        v = (t + 1) / 2                               # 0 = pointe en haut, 1 = bas arrondi
+        k = 1 if peur else 0                          # sans peur : goutte réduite à un point sous la peau, au même endroit
+        w = 22 * math.sin(math.pi * min(1, v * 1.15)) ** .7 * v ** .4
+        x = 146 + edge * w * k
+        y = -23 + (31 - 62 * v) * k
+        return x, y, (185 - .14*y) * math.sqrt(max(0, 1 - (x/205)**2)) + (4 if peur else -3)
+    features.extend(ribbon(14, drop, (lin('9fe6ff'), lin('e8fbff'))))
     for s in (-1, 1):
         def brow(t, edge):
             x = 81 + 30*t
-            y = 31 - 10*t*t - 2*t + edge*(6 - 4*t**4)
+            if peur:   # sourcils inquiets : le bout intérieur remonte
+                y = 34 - 17*t - 2*t*t + edge*(7 - 4*t**4)
+            else:
+                y = 31 - 10*t*t - 2*t + edge*(6 - 4*t**4)
             return s*x, y, (185-.14*y)*math.sqrt(1-(x/205)**2) + 2
-        features.extend(ribbon(5, brow, (lin('3d1c1c'), lin('76321c'))))
+        features.extend(ribbon(8, brow, (lin('3d1c1c'), lin('76321c'))))
+        def lid(t, edge):   # œil fermé : trait de paupière courbé (comme un œil qui dort) ; caché dans la tête sinon
+            if not blink:
+                return hidden(-40)
+            x = 80 + 42*t
+            y = -40 - 9*(1 - t*t) + edge*(3.2 - 1.6*t**4)
+            return s*x, y, (185 - .14*y)*math.sqrt(max(0, 1 - (x/205)**2)) + 3
+        features.extend(ribbon(12, lid, (ink, ink)))
+        if fille:
+            for k in range(3):
+                def lash(t, edge, k=k):
+                    a = math.radians(28 + 20 * k)                 # en haut, côté extérieur de l'œil
+                    r = 47 + 24 * (t + 1) / 2                     # part du bord de l'œil vers l'extérieur
+                    x = 80 + r * math.cos(a) * .95
+                    y = -38 + r * math.sin(a) * 1.12 + edge * 6.5 * (1 - .8 * (t + 1) / 2)   # cil effilé
+                    if blink:   # œil fermé : les cils descendent au coin de la fente
+                        y = -44 + (r - 47) * math.sin(a) * .55 + edge * 6.5 * (1 - .8 * (t + 1) / 2)
+                    return s * x, y, (185 - .14 * y) * math.sqrt(max(0, 1 - (x / 205) ** 2)) + 3
+                features.extend(ribbon(4, lash, (ink, ink)))
+
+    if fille:
+        # Queue de cheval haute qui retombe dans le dos, nouée par un chouchou (couleur du joueur)
+        loft('fixe', 14, [
+            (150, 0, 0, 0, -178), (140, 62, 54, 0, -212), (100, 80, 66, 0, -268),
+            (35, 74, 62, 0, -305), (-35, 60, 52, 0, -312), (-105, 42, 38, 0, -292),
+            (-160, 0, 0, 0, -265)
+        ], hair, paint=lambda p, col, a: col * (.88 + .24 * math.sin(4 * a)))
+        loft('teinte', 12, [
+            (168, 0, 0, 0, -186), (162, 58, 50, 0, -198), (138, 62, 54, 0, -214), (128, 0, 0, 0, -222)
+        ], cotton)
 
     # Sommet à 0,80, même avec l'inclinaison de la tête.
     from mathutils import Matrix
@@ -714,9 +830,14 @@ def build_perso():
         (210, 0, 0), (212, 132, 103), (227, 143, 111), (286, 139, 107),
         (365, 127, 91), (399, 101, 76), (449, 0, 0)
     ], cotton, trim={2: (lin('d0d0d0'), white)})
-    loft('fixe', 8, [
-        (141, 0, 0), (162, 116, 62), (221, 130, 81), (248, 0, 0)
-    ], navy)
+    if fille:
+        loft('teinte', 12, [
+            (128, 0, 0), (132, 170, 140), (150, 168, 138), (200, 142, 112), (240, 128, 98), (252, 0, 0)
+        ], cotton, trim={2: (lin('d0d0d0'), white)})
+    else:
+        loft('fixe', 8, [
+            (141, 0, 0), (162, 116, 62), (221, 130, 81), (248, 0, 0)
+        ], navy)
 
     # Bandoulière tendue autour du t-shirt et besace avec rabat et bouton en laiton.
     # Une bande continue passe sous la sacoche, du devant jusqu'au dos.
@@ -764,16 +885,38 @@ def build_perso():
         def hip(p):
             return p + Vector((s*68, 0, 0))
 
-        loft(leg, 10, [
-            (122, 0, 0), (126, 67, 76), (141, 71, 80),
-            (211, 65, 80), (227, 0, 0)
-        ], navy, hip, trim={2: (lin('31618a'), lin('5495b0'))})
+        if not fille:  # cuisses cachées sous la robe de la fille : inutile de les modéliser
+            loft(leg, 10, [
+                (122, 0, 0), (126, 67, 76), (141, 71, 80),
+                (211, 65, 80), (227, 0, 0)
+            ], navy, hip, trim={2: (lin('31618a'), lin('5495b0'))})
         loft(leg, 10, [
             (0, 0, 0, 0, 26), (0, 45, 61, 0, 26), (11, 56, 75, 0, 26),
             (36, 57, 75, 0, 25), (55, 52, 65, 0, 17), (72, 47, 47),
             (145, 52, 53)
         ], skin, hip,
              paint=lambda p, col, a: col * (1-.42*smooth(75, 145, p.y)))
+
+    if adulte:
+        # Proportions d'adulte : jambes x1,7, buste x1,3, tête réduite à 85 % (millièmes, Y vers le haut)
+        def grow(p):
+            y = p.y
+            if y <= 182:
+                ny = y * 1.7
+            elif y <= 450:
+                ny = 182 * 1.7 + (y - 182) * 1.3
+            else:
+                ny = 182 * 1.7 + 268 * 1.3 + (y - 450) * .85
+            k = 1 - .15 * smooth(430, 480, y)
+            return Vector((p.x * k, ny, p.z * k))
+        for name, (verts, faces, colors) in parts.items():
+            for i, v in enumerate(verts):
+                verts[i] = grow(v)
+        for name in pivots:
+            pivots[name] = grow(pivots[name])
+
+    if capture:   # sommets du visage pour cette expression, dans le repère de la partie « fixe »
+        return [B(*((p - pivots['fixe']) * .001)) for p in parts['fixe'][0]]
 
     total = 0
     for name, (verts, faces, colors) in parts.items():
@@ -791,6 +934,14 @@ def build_perso():
                 if face.normal.dot(outward) < 0:
                     face.flip()
             ob.data.update()
+            # Formes de morphing du visage (mêmes sommets, positions différentes)
+            ob.shape_key_add(name='Basis')
+            for e, co in keys.items():
+                assert len(co) == len(ob.data.vertices), (e, len(co), len(ob.data.vertices))
+                key = ob.shape_key_add(name=e, from_mix=False)
+                for i, c in enumerate(co):
+                    key.data[i].co = c
+            face_keys = ob.data.shape_keys.key_blocks
         if bands[name]:
             mesh = ob.data
             attrs = mesh.color_attributes
@@ -808,8 +959,8 @@ def build_perso():
         print(name, count, 'triangles')
         total += count
     print('PERSO triangles :', total)
-    assert total < 2000
-    export(root, 'perso.glb')
+    assert lunettes or total < 5000  # limite du CLAUDE.md (relevée le 20/12/2026) ; la variante à lunettes ne sert qu'aux vidéos
+    export(root, 'perso' + ('_adulte' if adulte else '') + ('_fille' if fille else '') + ('_lunettes' if lunettes else '') + '.glb')
 
     # Studio de prévisualisation uniquement, après export.
     for mat in (body, fixed, tint):
@@ -848,7 +999,7 @@ def build_perso():
     floor = white_material('Fond')
     floor.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value = (*lin('8eceec'), 1)
     bpy.context.object.data.materials.append(floor)
-    target = B(0, .4, 0)
+    target = B(0, .55 if adulte else .4, 0)
     for position, power, size in [((-1.4, 2.4, 1.8), 93, 2),
                                   ((1.8, 1.1, 1.5), 30, 2), ((.5, 1.6, -1.6), 70, 1.5)]:
         bpy.ops.object.light_add(type='AREA', location=B(*position))
@@ -860,8 +1011,12 @@ def build_perso():
     bpy.ops.object.camera_add()
     cam = scene.camera = bpy.context.object
     cam.data.type = 'ORTHO'
-    cam.data.ortho_scale = .98
-    for view, az, el in [('face', 0, 0), ('trois_quarts', 36, 35), ('rouge', 36, 35)]:
+    cam.data.ortho_scale = 1.25 if adulte else .98
+    views = [('face', 0, 0), ('trois_quarts', 36, 35), ('rouge', 36, 35)] + ([('dos', 145, 20)] if fille else [])
+    views += [('peur', 0, 0), ('cri', 0, 0), ('cligne', 0, 0)]   # aperçus des formes de morphing
+    for view, az, el in views:
+        for k in ('peur', 'cri', 'cligne'):
+            face_keys[k].value = 1 if view == k else 0
         if view == 'rouge':
             player.inputs[2].default_value = (*lin('f02835'), 1)
         a, e = math.radians(az), math.radians(el)
@@ -869,9 +1024,194 @@ def build_perso():
         cam.location = target + direction * 4
         cam.rotation_euler = (-direction).to_track_quat('-Z', 'Y').to_euler()
         scene.render.filepath = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                             'preview', 'perso_' + view + '.png')
+                                             'preview', '' + ('adulte_' if adulte else '') + ('fille_' if fille else 'perso_') + view + '.png')
         bpy.ops.render.render(write_still=True)
 
+
+
+def chalk(root, mat, pts, z, w=0.028, color='#f4f4ee'):
+    """Trait de craie : baguettes fines reliant les points (x, y) au tableau (z fixe)."""
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+        bar(root, mat, (x0, y0, z), (x1, y1, z), w, color)
+
+
+def chalk_text(root, mat, text, x, y, z, size, color='#f4f4ee'):
+    """Texte à la craie (police de Blender convertie en maillage), centré en (x, y), tourné vers +Z."""
+    bpy.ops.object.text_add()
+    ob = bpy.context.active_object
+    ob.data.body = text
+    ob.data.align_x, ob.data.align_y = 'CENTER', 'CENTER'
+    ob.data.size = size
+    ob.data.extrude = 0.004
+    ob.data.offset = 0.004   # lettres un peu grasses, lisibles sur téléphone
+    bpy.ops.object.convert(target='MESH')
+    ob.rotation_euler = (math.radians(90), 0, 0)   # couché dans le plan du tableau, face à la classe
+    ob.location = B(x, y, z)
+    return finish(ob, root, mat, color)
+
+
+def build_classroom():
+    """Salle de classe anglaise (histoire de Tilly) : tableau noir face à +Z avec la leçon sur les tsunamis
+    dessinée à la craie (mer normale -> mer qui se retire -> vague géante), fenêtres, affiches, bureau du prof.
+    Pièce de 7 x 6,5 (x de -3,5 à 3,5 ; z de -3 à 3,5), plafond à 2,8."""
+    reset()
+    root = empty('classe')
+    mat = white_material('classe', 0.85)
+    H = 2.8
+    # Parquet à lattes
+    def planks(p, f):
+        k = int(math.floor((f.center.x + 10) / 0.36)) % 3
+        return mix(lin('#a8683a'), lin('#c98a52'), (0.25, 0.6, 0.95)[k])
+    part(root, mat, 'box', (7.2, 0.1, 6.8), (0, -0.05, 0.25), planks, 0)
+    # Murs : crème en haut, soubassement vert d'école
+    wall = lambda p, f: lin('#f4e6c4') if p.y > 0.95 else (lin('#3f8f7d') if p.y < 0.9 else lin('#fff7e0'))
+    part(root, mat, 'box', (7.4, H, 0.15), (0, H / 2, -3.08), wall, 0)          # mur du tableau
+    part(root, mat, 'box', (7.4, H, 0.15), (0, H / 2, 3.58), wall, 0)           # mur du fond
+    part(root, mat, 'box', (0.15, H, 6.8), (-3.58, H / 2, 0.25), wall, 0)       # mur des fenêtres
+    part(root, mat, 'box', (0.15, H, 6.8), (3.58, H / 2, 0.25), wall, 0)        # mur des affiches
+    part(root, mat, 'box', (7.4, 0.12, 6.8), (0, H + 0.06, 0.25), '#fbf8f0', 0)  # plafond
+    for z in (-1.2, 1.6):                                                        # néons
+        part(root, mat, 'box', (2.2, 0.05, 0.3), (0, H - 0.03, z), '#ffffff', 0.01)
+    # Fenêtres (ciel gris-bleu d'Angleterre) sur le mur de gauche
+    sky = lambda p, f: mix(lin('#9fc4dc'), lin('#e3eef5'), smooth(1.0, 2.3, p.y))
+    for z in (-1.6, 0.4, 2.4):
+        part(root, mat, 'box', (0.06, 1.3, 1.4), (-3.48, 1.65, z), '#ffffff', 0.02)     # cadre
+        part(root, mat, 'box', (0.06, 1.16, 1.26), (-3.46, 1.65, z), sky, 0)            # vitre
+        part(root, mat, 'box', (0.07, 1.16, 0.05), (-3.44, 1.65, z), '#ffffff', 0)       # croisillons
+        part(root, mat, 'box', (0.07, 0.05, 1.26), (-3.44, 1.65, z), '#ffffff', 0)
+        part(root, mat, 'box', (0.18, 0.05, 1.5), (-3.42, 0.98, z), '#ffffff', 0.01)     # rebord
+    # Affiches : carte du monde et alphabet coloré, tableau de liège au fond
+    part(root, mat, 'box', (0.04, 1.0, 1.6), (3.48, 1.7, -1.0), '#2e7fd1', 0.01)
+    for (dz, dy, sz, sy) in [(-0.45, 0.15, 0.4, 0.35), (0.05, 0.2, 0.3, 0.45), (0.45, -0.05, 0.35, 0.3), (0.1, -0.3, 0.2, 0.15)]:
+        part(root, mat, 'sphere', (0.03, sy, sz), (3.46, 1.7 + dy, -1.0 + dz), '#57c25a', sides=12)   # continents
+    for i, c in enumerate(['#ff5a5a', '#ffb020', '#39c46b', '#3fa7ff', '#a259ff']):
+        part(root, mat, 'box', (0.04, 0.32, 0.32), (3.48, 2.2, 0.9 + i * 0.4), c, 0.02)
+    part(root, mat, 'box', (2.6, 1.0, 0.04), (0.5, 1.7, 3.48), '#c8955a', 0.02)
+    for i, c in enumerate(['#ffffff', '#ffe36b', '#9fe0ff', '#ffb3c6']):
+        part(root, mat, 'box', (0.4, 0.5, 0.02), (-0.4 + i * 0.6, 1.7 + (i % 2) * 0.1, 3.45), c, 0)
+    # Tableau noir (vert ardoise) dans son cadre de bois, rebord à craies
+    part(root, mat, 'box', (3.8, 1.6, 0.06), (0, 1.6, -2.99), '#8a4f25', 0.02)
+    part(root, mat, 'box', (3.6, 1.4, 0.05), (0, 1.6, -2.96), lambda p, f: mix(lin('#1d3a2e'), lin('#2c5a45'), smooth(0.9, 2.3, p.y)), 0)
+    part(root, mat, 'box', (3.6, 0.04, 0.12), (0, 0.9, -2.9), '#8a4f25', 0.01)
+    part(root, mat, 'box', (0.12, 0.03, 0.03), (0.8, 0.935, -2.88), '#ffffff', 0.008)
+    part(root, mat, 'box', (0.18, 0.06, 0.08), (-1.2, 0.95, -2.88), '#3a6fd8', 0.01)   # brosse
+    # Leçon à la craie : 3 cases numérotées et légendées, lisibles une par une pendant le travelling
+    zc = -2.925
+    rnd = random.Random(7)
+    def line(pts, w=0.03, col='#f4f4ee', jitter=0.006):
+        """Trait de craie légèrement tremblé (fait main)."""
+        pts = [(x + rnd.uniform(-jitter, jitter), y + rnd.uniform(-jitter, jitter)) for x, y in pts]
+        chalk(root, mat, pts, zc, w, col)
+    def circle(cx, cy, r, w=0.026, col='#f4f4ee', n=14, ry=None):
+        line([(cx + r * math.cos(a), cy + (ry or r) * math.sin(a)) for a in [k * math.tau / n for k in range(n + 1)]], w, col, 0.003)
+    def person(x, y, h=0.22, run=False, col='#ffffff'):
+        """Bonhomme bâton : tête ronde, corps, bras, jambes (écartées s'il court)."""
+        circle(x, y + h * 0.86, h * 0.14, 0.024, col, 10)
+        line([(x, y + h * 0.72), (x + (0.03 if run else 0), y + h * 0.35)], 0.026, col, 0.002)
+        if run:
+            line([(x - 0.07, y + h * 0.45), (x, y + h * 0.62), (x + 0.08, y + h * 0.7)], 0.024, col, 0.002)
+            line([(x - 0.08, y), (x + 0.03, y + h * 0.35), (x + 0.1, y + 0.02)], 0.024, col, 0.002)
+        else:
+            line([(x - 0.08, y + h * 0.5), (x, y + h * 0.62), (x + 0.08, y + h * 0.5)], 0.024, col, 0.002)
+            line([(x - 0.06, y), (x, y + h * 0.35), (x + 0.06, y)], 0.024, col, 0.002)
+    def fish(x, y, s=1.0, col='#ffe36b', flip=False):
+        d = -1 if flip else 1
+        circle(x, y, 0.06 * s, 0.02, col, 14, ry=0.032 * s)                                     # corps ovale
+        line([(x - d * 0.055 * s, y), (x - d * 0.11 * s, y + 0.035 * s), (x - d * 0.11 * s, y - 0.035 * s), (x - d * 0.055 * s, y)], 0.02, col, 0.001)  # queue
+        circle(x + d * 0.03 * s, y + 0.008 * s, 0.007 * s, 0.012, col, 6)                        # œil
+    def palm(x, y):
+        line([(x, y), (x + 0.02, y + 0.12), (x + 0.05, y + 0.25)], 0.03, '#c98a52', 0.002)
+        tx, ty = x + 0.05, y + 0.25
+        for a in (0.3, 1.2, 2.0, 2.8):
+            line([(tx, ty), (tx + 0.09 * math.cos(a), ty + 0.05 + 0.03 * math.sin(a)), (tx + 0.15 * math.cos(a), ty - 0.02 + 0.05 * math.sin(a))], 0.026, '#7fe08a', 0.002)
+    def sun(x, y):
+        circle(x, y, 0.05, 0.024, '#ffe36b', 12)
+        for a in [k * math.tau / 8 for k in range(8)]:
+            line([(x + 0.075 * math.cos(a), y + 0.075 * math.sin(a)), (x + 0.11 * math.cos(a), y + 0.11 * math.sin(a))], 0.018, '#ffe36b', 0.001)
+    blue, pink = '#8fd8ff', '#ff8fa3'
+    y0 = 1.0                                    # bas des cases
+    ground = lambda u: 0.18 + 0.12 * max(0, u + 0.1) + 0.25 * max(0, u - 0.1) ** 1.2   # plage qui monte vers la terre (droite)
+    for i, cx in enumerate((-1.18, 0, 1.18)):
+        P = lambda u, v: (cx + u, y0 + v)
+        line([P(-0.53, 0), P(0.53, 0), P(0.53, 0.9), P(-0.53, 0.9), P(-0.53, 0)], 0.018, '#d8d8d0', 0.002)   # cadre
+        circle(*P(-0.45, 0.82), 0.045, 0.02, '#ffffff', 12)
+        chalk_text(root, mat, str(i + 1), *P(-0.45, 0.818), zc, 0.07)                                          # numéro
+        chalk_text(root, mat, ('MER CALME', 'LA MER SE RETIRE', 'VAGUE GÉANTE !')[i], *P(0.06, 0.82), zc, 0.075,
+                   ('#ffffff', '#ffe36b', pink)[i])
+        line([P(u, ground(u)) for u in [k / 10 - 0.5 for k in range(11)]], 0.03, '#f0e0b0')                     # plage
+        if i < 2:
+            palm(*P(0.36, ground(0.36)))
+        if i == 0:     # 1. mer calme : vagues, poissons qui nagent, soleil, bonhomme sur la plage
+            sun(*P(-0.3, 0.62))
+            sea = 0.34
+            line([P(-0.5 + k * 0.05, sea + 0.015 * math.sin(k * 2.2)) for k in range(9)], 0.026, blue, 0.002)
+            for k in range(4):                                                                                   # hachures de l'eau (près du bord)
+                u = -0.08 - k * 0.07
+                line([P(u, ground(u) + 0.02), P(u + 0.03, sea - 0.035)], 0.014, blue, 0.002)
+            fish(*P(-0.38, 0.25), 1.1, flip=True)
+            person(*P(0.15, ground(0.15)))
+        elif i == 1:   # 2. la mer se retire : poissons échoués, grosse flèche, bonhomme étonné
+            line([P(-0.5, 0.15), P(-0.45, 0.165), P(-0.4, 0.15)], 0.026, blue, 0.002)
+            for u, f in ((-0.39, True), (-0.15, False), (0.07, True)):
+                fish(*P(u, ground(u) + 0.04), 0.95, flip=f)
+            line([P(0.15, 0.55), P(-0.35, 0.55)], 0.034, pink, 0.003)                                            # flèche : l'eau recule
+            line([P(-0.25, 0.62), P(-0.35, 0.55), P(-0.25, 0.48)], 0.034, pink, 0.003)
+            person(*P(0.25, ground(0.25)))
+            chalk_text(root, mat, '!', *P(0.34, ground(0.25) + 0.3), zc, 0.1, pink)
+        else:          # 3. la vague géante : rouleau hachuré avec écume, le bonhomme s'enfuit
+            crest = [(-0.5, 0.17), (-0.46, 0.33), (-0.4, 0.48), (-0.32, 0.6), (-0.2, 0.67), (-0.08, 0.67),
+                     (0.0, 0.62), (0.02, 0.56), (-0.03, 0.51), (-0.09, 0.52)]
+            line([P(u, v) for u, v in crest], 0.036, blue, 0.002)
+            for k in range(7):                                                                                   # hachures du rouleau
+                u = -0.48 + k * 0.06
+                top = 0.17 + 0.5 * math.sin(min(1, (u + 0.5) / 0.35) * math.pi / 2)
+                line([P(u, 0.19), P(u + 0.05, min(top, 0.63) - 0.03)], 0.016, blue, 0.002)
+            for u, v in ((-0.14, 0.71), (-0.04, 0.7), (0.05, 0.66), (-0.25, 0.7)):                                # écume
+                circle(*P(u, v), 0.016, 0.014, '#ffffff', 8)
+            person(*P(0.16, ground(0.16)), run=True)
+            line([P(0.24, 0.48), P(0.44, 0.48)], 0.03, pink, 0.002)
+            line([P(0.39, 0.53), P(0.44, 0.48), P(0.39, 0.43)], 0.03, pink, 0.002)
+            chalk_text(root, mat, 'COURS !', *P(0.3, 0.6), zc, 0.08, pink)
+        if i < 2:      # grosse flèche vers la case suivante
+            line([P(0.56, 0.45), P(0.63, 0.45)], 0.03, '#ffffff', 0.001)
+            line([P(0.6, 0.49), P(0.64, 0.45), P(0.6, 0.41)], 0.03, '#ffffff', 0.001)
+    chalk_text(root, mat, 'TSUNAMI : LES SIGNES', 0, 2.13, zc, 0.22)
+    # Bureau du prof, avec livres, pomme et globe
+    part(root, mat, 'box', (1.5, 0.08, 0.75), (2.0, 0.72, -2.1), '#9a5a2b', 0.02)
+    part(root, mat, 'box', (1.4, 0.66, 0.06), (2.0, 0.36, -1.75), '#8a4f25', 0.02)
+    for x in (1.3, 2.7):
+        part(root, mat, 'box', (0.08, 0.7, 0.7), (x, 0.35, -2.1), '#8a4f25', 0.02)
+    for i, c in enumerate(['#d84a4a', '#3a6fd8', '#f0b429']):
+        part(root, mat, 'box', (0.34, 0.07, 0.25), (2.45, 0.8 + i * 0.07, -2.2), c, 0.015)
+    part(root, mat, 'sphere', (0.12, 0.12, 0.12), (1.6, 0.82, -2.0), '#e8332e', sides=16)
+    part(root, mat, 'cyl', (0.02, 0.05, 0.02), (1.6, 0.92, -2.0), '#6b3d1f', 0, sides=6)
+    part(root, mat, 'cyl', (0.16, 0.04, 0.16), (2.1, 0.78, -2.3), '#8a4f25', 0.01, sides=16)
+    part(root, mat, 'sphere', (0.32, 0.32, 0.32), (2.1, 1.0, -2.3), '#2e7fd1', sides=24)
+    for dx, dy, dz in ((0.08, 0.07, 0.1), (-0.06, -0.05, 0.12)):
+        part(root, mat, 'sphere', (0.12, 0.1, 0.06), (2.1 + dx, 1.0 + dy, -2.3 + dz + 0.05), '#57c25a', sides=10)
+    export(root, 'classe.glb')
+
+
+def build_desk():
+    """Pupitre d'élève et sa chaise (l'élève regarde vers -Z, la chaise est derrière le pupitre, en +Z)."""
+    reset()
+    root = empty('pupitre')
+    mat = white_material('pupitre', 0.8)
+    wood, metal = shade('#e0a86a', '#c58a4c', 0.4, 0.46), '#5b6b7a'
+    part(root, mat, 'box', (0.82, 0.05, 0.5), (0, 0.44, 0), wood, 0.02)
+    for x in (-0.36, 0.36):
+        for z in (-0.2, 0.2):
+            part(root, mat, 'cyl', (0.035, 0.44, 0.035), (x, 0.22, z), metal, 0, sides=8)
+    part(root, mat, 'box', (0.4, 0.04, 0.3), (-0.15, 0.48, -0.02), '#e6dfcc', 0.01)     # cahier ouvert (pas blanc pur : il brillerait)
+    part(root, mat, 'box', (0.02, 0.01, 0.3), (-0.15, 0.5, -0.02), '#9fb8d8', 0)
+    part(root, mat, 'cyl', (0.015, 0.16, 0.015), (0.15, 0.475, 0), '#ffb020', 0, rot=(0, 0.6, 1.5708), sides=6)  # crayon
+    # Chaise
+    part(root, mat, 'box', (0.42, 0.04, 0.38), (0, 0.24, 0.42), '#2f8fd6', 0.015)
+    part(root, mat, 'box', (0.42, 0.26, 0.04), (0, 0.46, 0.62), '#2f8fd6', 0.015, rot=(-0.12, 0, 0))
+    for x in (-0.18, 0.18):
+        for z in (0.26, 0.58):
+            part(root, mat, 'cyl', (0.025, 0.24, 0.025), (x, 0.12, z), metal, 0, sides=8)
+    export(root, 'pupitre.glb')
 
 # ---------------------------------------------------------------- Requin
 def build_shark():
@@ -1196,6 +1536,845 @@ def preview_shark(mat, jaw):
         bpy.ops.render.render(write_still=True)
 
 
+
+# ---------------------------------------------------------------- Plage de l'hôtel (vidéos)
+# Décor des vidéos TikTok (histoire de Tilly Smith, Phuket 2004) : hôtel thaï, parasols,
+# transats, bateau à longue queue, colline de jungle. Même style lisse : formes simples
+# aux arêtes arrondies (biseau), ombrage lisse, couleurs saturées en couleurs de sommets.
+
+def paint(ob, fn):
+    """Couleur par coin de face. fn(position Three.js du sommet, face) -> couleur linéaire."""
+    me = ob.data
+    attr = me.color_attributes.new(name='Col', type='FLOAT_COLOR', domain='CORNER')
+    for poly in me.polygons:
+        for li in poly.loop_indices:
+            w = ob.matrix_world @ me.vertices[me.loops[li].vertex_index].co
+            attr.data[li].color = (*fn(Vector((w.x, w.z, -w.y)), poly), 1)
+    me.color_attributes.active_color = attr
+
+
+def finish(ob, root, mat, color, bevel=0.0, segs=3):
+    """Biseau (arêtes arrondies), couleurs, ombrage lisse, rattache au modèle."""
+    bpy.context.view_layer.objects.active = ob
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    if bevel:
+        m = ob.modifiers.new('biseau', 'BEVEL')
+        m.width, m.segments, m.limit_method = bevel, segs, 'ANGLE'
+        bpy.ops.object.modifier_apply(modifier='biseau')
+    if isinstance(color, str):
+        c = lin(color)
+        color = lambda p, f: c
+    paint(ob, color)
+    ob.data.materials.append(mat)
+    for poly in ob.data.polygons:
+        poly.use_smooth = True
+    ob.modifiers.new('normales', 'WEIGHTED_NORMAL').keep_sharp = True
+    ob.parent = root
+    return ob
+
+
+def part(root, mat, kind, size, loc, color, bevel=0.04, rot=(0, 0, 0), sides=24):
+    """Forme simple en coordonnées Three.js : size (x, y, z), loc (x, y, z), rot (x, y, z) en radians."""
+    if kind == 'box':
+        bpy.ops.mesh.primitive_cube_add(size=1)
+    elif kind == 'cyl':
+        bpy.ops.mesh.primitive_cylinder_add(vertices=sides, radius=0.5, depth=1)
+    elif kind == 'cone':
+        bpy.ops.mesh.primitive_cone_add(vertices=sides, radius1=0.5, radius2=0, depth=1)
+    else:
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=sides, ring_count=max(6, sides // 2), radius=0.5)
+    ob = bpy.context.active_object
+    ob.scale = (size[0], size[2], size[1])
+    ob.rotation_euler = (rot[0], -rot[2], rot[1])
+    ob.location = B(*loc)
+    return finish(ob, root, mat, color, bevel if kind in ('box', 'cyl') else 0)
+
+
+def shade(top, bottom, y0, y1):
+    """Dégradé vertical (plus sombre en bas), comme le reste du jeu."""
+    a, b = lin(top), lin(bottom)
+    return lambda p, f: mix(b, a, smooth(y0, y1, p.y))
+
+
+def bar(root, mat, p0, p1, w, color):
+    """Baguette de section carrée w entre deux points Three.js (bordures, rives)."""
+    b0, b1 = B(*p0), B(*p1)
+    d = b1 - b0
+    bpy.ops.mesh.primitive_cube_add(size=1)
+    ob = bpy.context.active_object
+    ob.scale = (w, w, d.length + w)
+    ob.rotation_mode = 'QUATERNION'
+    ob.rotation_quaternion = Vector((0, 0, 1)).rotation_difference(d.normalized())
+    ob.location = (b0 + b1) / 2
+    return finish(ob, root, mat, color, bevel=w * 0.3, segs=2)
+
+
+def roof(root, mat, length, depth, y0, height, over, color_fn):
+    """Toit thaï à deux pans très pentus, avec avancées (débords) et pignons."""
+    hl, hd = length / 2 + over, depth / 2 + over
+    t = 0.12  # épaisseur du toit
+    pts = [(-hl, y0, hd), (hl, y0, hd), (hl, y0 + height, 0), (-hl, y0 + height, 0),
+           (-hl, y0, -hd), (hl, y0, -hd)]
+    inner = [(x, y + t, z * (1 - t / max(hd, 0.01))) if i not in (2, 3) else (x, y, z) for i, (x, y, z) in enumerate(pts)]
+    verts = [B(*v) for v in pts] + [B(*v) for v in inner]
+    faces = [(0, 1, 2, 3), (3, 2, 5, 4),            # pans
+             (7, 6, 9, 8), (9, 8, 10, 11)[::-1],    # dessous
+             (0, 6, 7, 1), (4, 5, 11, 10),          # bords des débords
+             (0, 3, 4), (1, 5, 2),                   # pignons
+             (6, 10, 9), (7, 8, 11)]
+    me = bpy.data.meshes.new('toit')
+    me.from_pydata([tuple(v) for v in verts], [], faces)
+    ob = bpy.data.objects.new('toit', me)
+    bpy.context.collection.objects.link(ob)
+    fix_normals(ob)
+    gable = lin('#7a2414')
+    def col(p, f):
+        # pignons (faces tournées vers ±X) en bois rouge sombre, pans en tuiles
+        return gable if abs(f.normal.x) > 0.8 else color_fn(p, f)
+    ob = finish(ob, root, mat, col, bevel=0.03, segs=2)
+    # Rives dorées le long des pignons, gouttières vertes au bas des pans (style des toits thaïs)
+    top = y0 + height + 0.06
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            bar(root, mat, (sx * hl, y0 + 0.05, sz * hd), (sx * hl, top, 0), 0.13, '#ffc23a')
+    for sz in (-1, 1):
+        bar(root, mat, (-hl, y0 + 0.02, sz * hd), (hl, y0 + 0.02, sz * hd), 0.14, '#2e9e5b')
+    return ob
+
+
+def build_hotel():
+    """Petit hôtel thaï de bord de mer : 2 étages, balcon de bois, double toit pointu, façade vers +Z."""
+    reset()
+    root = empty('hotel')
+    mat = white_material('hotel', 0.75)
+    glass = lin('#1d4f7a')
+    wall = shade('#fff4dc', '#f0d9ae', 0.3, 2.2)
+    part(root, mat, 'box', (7.8, 0.3, 3.6), (0, 0.15, 0), '#cdb48c', 0.06)                       # socle
+    part(root, mat, 'box', (7.0, 1.6, 3.0), (0, 1.1, 0), wall, 0.05)                             # rez-de-chaussée
+    part(root, mat, 'box', (7.8, 0.16, 4.1), (0, 1.98, 0.25), '#b8743a', 0.04)                   # plancher du balcon
+    part(root, mat, 'box', (7.0, 1.45, 3.0), (0, 2.78, 0), shade('#fff8e8', '#f3dfb8', 2.1, 3.4), 0.05)  # étage
+    # Portes et fenêtres : façade du mur en z = 1,50. Chaque couche dépasse nettement de la précédente
+    # (mur 1,50 < cadre 1,54 < vitre 1,57) : deux faces dans le même plan clignotent à l'écran (z-fighting).
+    for i in range(4):
+        x = -2.6 + i * 1.75
+        part(root, mat, 'box', (0.85, 1.15, 0.08), (x, 0.88, 1.53), lambda p, f: mix(glass, lin('#6fc3ff'), smooth(0.4, 1.4, p.y)), 0.02)
+        part(root, mat, 'box', (1.0, 1.28, 0.08), (x, 0.9, 1.50), '#8a4f25', 0.02)               # encadrement
+        part(root, mat, 'box', (0.85, 1.0, 0.08), (x, 2.75, 1.53), lambda p, f: mix(glass, lin('#6fc3ff'), smooth(2.3, 3.2, p.y)), 0.02)
+        part(root, mat, 'box', (1.0, 1.13, 0.08), (x, 2.75, 1.50), '#8a4f25', 0.02)
+    for x in (-3.7, -1.85, 0, 1.85, 3.7):                                                        # piliers de bois
+        part(root, mat, 'cyl', (0.16, 1.7, 0.16), (x, 1.15, 2.1), '#9a5a2b', 0.02, sides=12)
+    part(root, mat, 'box', (7.8, 0.08, 0.08), (0, 2.5, 2.25), '#8a4f25', 0.02)                   # rambarde
+    for i in range(23):
+        part(root, mat, 'box', (0.05, 0.45, 0.05), (-3.85 + i * 0.35, 2.27, 2.25), '#a8642f', 0)
+    roof_col = lambda p, f: mix(lin('#a8321f'), lin('#ef5a33'), smooth(3.4, 5.4, p.y))
+    roof(root, mat, 7.0, 3.0, 3.45, 1.7, 0.55, roof_col)                                          # toit bas
+    roof(root, mat, 4.6, 2.0, 4.55, 1.55, 0.35, lambda p, f: mix(lin('#b23a22'), lin('#ff6a3a'), smooth(4.6, 6.1, p.y)))  # toit haut
+    part(root, mat, 'box', (5.4, 0.1, 0.12), (0, 6.12, 0), '#ffc23a', 0.03)                      # faîtage doré
+    for x in (-2.7, 2.7, -4.05, 4.05):                                                           # cornes dorées des pignons
+        y = 6.15 if abs(x) < 3 else 5.2
+        part(root, mat, 'cone', (0.16, 0.7, 0.16), (x * 1.0, y + 0.25, 0), '#ffc23a', rot=(0, 0, 0.5 if x > 0 else -0.5), sides=10)
+    export(root, 'hotel.glb')
+
+
+def build_parasol(name, c1, c2):
+    """Parasol de plage rayé (8 quartiers) sur un mât blanc."""
+    reset()
+    root = empty(name)
+    mat = white_material(name, 0.7, double=True)
+    part(root, mat, 'cyl', (0.07, 2.1, 0.07), (0, 1.05, 0), '#f4f4f4', 0.01, sides=10)
+    a, b = lin(c1), lin(c2)
+    def stripes(p, f):
+        c = f.center
+        k = int((math.atan2(c.y, c.x) + math.pi) / math.tau * 8) % 2
+        return a if k else b
+    bpy.ops.mesh.primitive_cone_add(vertices=32, radius1=0.5, radius2=0, depth=1, end_fill_type='NOTHING')
+    ob = bpy.context.active_object
+    ob.scale = (2.3, 2.3, 0.55)
+    ob.location = B(0, 2.0, 0)
+    finish(ob, root, mat, stripes)
+    part(root, mat, 'sphere', (0.14, 0.14, 0.14), (0, 2.28, 0), '#f4f4f4', sides=10)
+    export(root, name + '.glb')
+
+
+def build_lounger():
+    """Transat de bois avec matelas rayé, dossier relevé (tête vers -Z)."""
+    reset()
+    root = empty('transat')
+    mat = white_material('transat', 0.8)
+    wood = '#b8743a'
+    part(root, mat, 'box', (0.62, 0.08, 1.55), (0, 0.3, 0.15), wood, 0.03)
+    for x in (-0.26, 0.26):
+        for z in (-0.5, 0.8):
+            part(root, mat, 'box', (0.07, 0.3, 0.07), (x, 0.15, z), '#8a4f25', 0.02)
+    pad = shade('#5cc8ff', '#1e86e0', 0.3, 0.6)
+    part(root, mat, 'box', (0.56, 0.08, 1.05), (0, 0.38, 0.4), pad, 0.035)
+    part(root, mat, 'box', (0.62, 0.07, 0.72), (0, 0.55, -0.62), wood, 0.03, rot=(0.75, 0, 0))
+    part(root, mat, 'box', (0.56, 0.07, 0.66), (0, 0.6, -0.6), pad, 0.03, rot=(0.75, 0, 0))
+    export(root, 'transat.glb')
+
+
+def build_longtail():
+    """Bateau thaï « à longue queue » : coque fine, proue relevée ornée de rubans, moteur au bout d'un long arbre."""
+    reset()
+    root = empty('bateau')
+    mat = white_material('bateau', 0.7, double=True)
+    N, M = 40, 14
+    verts, faces, cols = [], [], []
+    wood_dark, wood, band = lin('#8a4a22'), lin('#d08a45'), lin('#1e9bff')
+    for i in range(N + 1):
+        s = i / N                          # 0 = poupe (-Z), 1 = proue (+Z)
+        z = -2.3 + 4.9 * s
+        # Demi-largeur, quille et bord supérieur le long du bateau : la proue fine se relève vers le ciel
+        w = 0.55 * math.sin(math.pi * (0.14 + 0.84 * s)) ** 0.6 + 0.02
+        keel = -0.15 + 0.95 * smooth(0.72, 1.0, s) ** 2
+        top = 0.32 + 1.0 * smooth(0.55, 1.0, s) ** 1.8 + 0.1 * smooth(0.2, 0, s)
+        for j in range(M + 1):
+            a = -math.pi / 2 + math.pi * j / M
+            x = w * math.sin(a)
+            y = keel + (top - keel) * (1 - math.cos(a)) ** 1.3
+            verts.append(B(x, y, z))
+            edge = abs(math.sin(a))
+            col = mix(wood_dark, wood, smooth(0.2, 0.8, edge))
+            col = mix(col, band, smooth(0.975, 0.995, edge))  # liseré bleu en haut des bords
+            cols.append(col)
+    for i in range(N):
+        for j in range(M):
+            k = i * (M + 1) + j
+            faces.append((k, k + 1, k + M + 2, k + M + 1))
+    me_ob = make_object('coque', verts, faces, cols, mat)
+    me_ob.parent = root
+    part(root, mat, 'box', (0.66, 0.03, 3.0), (0, 0.13, -0.1), '#9a5a2a', 0.01)         # plancher (cache l'eau dans la coque)
+    part(root, mat, 'box', (0.85, 0.06, 0.25), (0, 0.22, -0.5), '#b8743a', 0.02)        # bancs
+    part(root, mat, 'box', (0.85, 0.06, 0.25), (0, 0.24, 0.6), '#b8743a', 0.02)
+    part(root, mat, 'box', (0.34, 0.3, 0.45), (0, 0.55, -2.25), '#d8dde3', 0.06)  # moteur
+    part(root, mat, 'cyl', (0.06, 2.6, 0.06), (0, 0.25, -3.25), '#9aa3ad', 0.01, rot=(1.25, 0, 0), sides=10)  # arbre
+    for k, c in enumerate(['#ff3b5c', '#ffc23a', '#2ee86b', '#ff5fd2']):          # rubans de la proue
+        part(root, mat, 'sphere', (0.12, 0.12, 0.12), (0, 1.25 - k * 0.12, 2.5 - k * 0.1), c, sides=10)
+    export(root, 'bateau.glb')
+
+
+def build_hill():
+    """Colline de jungle (remplace le volcan dans les vidéos : il n'y en a pas à Phuket)."""
+    reset()
+    root = empty('colline')
+    mat = white_material('colline', 0.9)
+    R, H, N, M = 5.8, 4.4, 48, 20
+    verts, faces, cols = [], [], []
+    dark, mid, light, rock = lin('#1f7a2e'), lin('#36a83f'), lin('#7bd44a'), lin('#8a7a5c')
+    for i in range(M + 1):
+        t = i / M
+        for j in range(N):
+            a = j / N * math.tau
+            r = R * t * (1 + 0.12 * noise.noise(Vector((math.cos(a) * 2, math.sin(a) * 2, 0.5))))
+            d = Vector((math.cos(a), math.sin(a), 0))
+            h = H * (1 - t * t) ** 1.4 * (1 + 0.25 * noise.noise(d * 1.7 + Vector((0, 0, t * 2))))
+            h += 0.35 * noise.noise(Vector((r * math.cos(a) * 0.6, r * math.sin(a) * 0.6, 3))) * (1 - t)
+            verts.append(B(r * math.cos(a), h - 0.3, r * math.sin(a)))
+            col = mix(dark, mid, smooth(0, 0.6, h / H) + 0.25 * noise.noise(d * 6 + Vector((0, 0, t * 5))))
+            col = mix(col, light, smooth(0.75, 1, h / H))
+            col = mix(col, rock, 0.35 * smooth(0.3, 0.7, noise.noise(d * 3 + Vector((0, 0, t * 4)))))
+            cols.append(col)
+    for i in range(M):
+        for j in range(N):
+            a, b = i * N + j, i * N + (j + 1) % N
+            faces.append((a, b, b + N, a + N))
+    ob = make_object('colline_mesh', verts, faces, cols, mat)
+    fix_normals(ob)
+    ob.parent = root
+    export(root, 'colline.glb')
+
+
+# ---------------------------------------------------------------- Rangée de sièges d'avion (Juliane, 1971)
+def build_seats():
+    """Rangée de 3 sièges d'avion des années 70 (tissu orange et brun, armature alu), arrachée de l'avion.
+    L'occupant regarde vers +Z ; place du milieu en x = 0, assise à y = SEAT (cuisses d'un adulte assis)."""
+    reset()
+    root = empty('sieges')
+    mat = white_material('sieges', 0.85)
+    SEAT, W = 0.34, 0.66
+    fabric = shade('#e8772e', '#a8461c', 0.0, 1.2)
+    back_fab = shade('#f08a3a', '#b04a1e', 0.3, 1.25)
+    brown, alu, dark = '#5a3220', '#b9c2cc', '#3a3f47'
+    for i, x in enumerate((-W, 0, W)):
+        part(root, mat, 'box', (W - 0.06, 0.1, 0.56), (x, SEAT - 0.05, 0.02), fabric, 0.045)              # coussin
+        part(root, mat, 'box', (W - 0.06, 0.9, 0.12), (x, SEAT + 0.42, -0.27), back_fab, 0.05, rot=(-0.12, 0, 0))  # dossier
+        part(root, mat, 'box', (W - 0.14, 0.2, 0.08), (x, SEAT + 0.9, -0.31), '#f3efe4', 0.03, rot=(-0.12, 0, 0))  # têtière blanche
+        part(root, mat, 'box', (W - 0.1, 0.06, 0.03), (x, SEAT + 0.66, -0.21), brown, 0.01, rot=(-0.12, 0, 0))     # bande brune (motif 70s)
+        part(root, mat, 'box', (W - 0.1, 0.06, 0.03), (x, SEAT + 0.54, -0.20), brown, 0.01, rot=(-0.12, 0, 0))
+        # Dos du dossier (vu par les passagers de derrière) : tablette repliée beige avec loquet, pochette en dessous
+        part(root, mat, 'box', (W - 0.2, 0.3, 0.02), (x, SEAT + 0.6, -0.345), '#d9cdb2', 0.01, rot=(-0.12, 0, 0))
+        part(root, mat, 'box', (0.08, 0.03, 0.02), (x, SEAT + 0.78, -0.37), '#8a8f96', 0.005, rot=(-0.12, 0, 0))
+        part(root, mat, 'box', (W - 0.18, 0.2, 0.04), (x, SEAT + 0.28, -0.33), '#7a3a18', 0.015, rot=(-0.12, 0, 0))
+        # Ceinture : deux sangles posées sur le coussin, boucle en métal
+        for sx in (-1, 1):
+            part(root, mat, 'box', (0.17, 0.012, 0.05), (x + sx * 0.12, SEAT + 0.006, 0.08), '#2f4a6b', 0.005)
+        part(root, mat, 'box', (0.08, 0.02, 0.06), (x, SEAT + 0.012, 0.08), alu, 0.008)
+    # Accoudoirs (4) et armature
+    for x in (-1.5 * W, -0.5 * W, 0.5 * W, 1.5 * W):
+        part(root, mat, 'box', (0.06, 0.05, 0.46), (x, SEAT + 0.2, -0.02), brown, 0.02)
+        part(root, mat, 'box', (0.04, 0.2, 0.04), (x, SEAT + 0.08, 0.15), alu, 0.01)
+    for z in (-0.2, 0.18):
+        part(root, mat, 'cyl', (0.05, 3 * W, 0.05), (0, SEAT - 0.17, z), alu, 0, rot=(0, 0, 1.5708), sides=10)
+    for x in (-1.2 * W, 1.2 * W):
+        for z in (-0.2, 0.18):
+            part(root, mat, 'box', (0.05, SEAT - 0.17, 0.05), (x, (SEAT - 0.17) / 2, z), alu, 0.01)
+        part(root, mat, 'box', (0.06, 0.04, 0.5), (x, 0.02, -0.01), dark, 0.01)   # rail arraché du plancher
+    export(root, 'sieges.glb')
+
+
+def glow_material(name, color, strength):
+    """Matériau qui éclaire (néons, voyants) : le bloom du jeu le fait rayonner."""
+    m = white_material(name, 0.5)
+    b = m.node_tree.nodes['Principled BSDF']
+    c = lin(color)
+    b.inputs['Emission Color'].default_value = (c[0], c[1], c[2], 1)
+    b.inputs['Emission Strength'].default_value = strength
+    return m
+
+
+# ---------------------------------------------------------------- Cabine d'avion (Juliane, 1971)
+def build_cabin():
+    """Intérieur d'un avion de ligne de 1971 : parois beige à panneaux, grands hublots (ouverts : on voit le ciel) avec
+    entourage creux et rideau à moitié baissé, porte-bagages ouverts d'époque (tablette, barre, supports), rampes de
+    lumière et voyants au plafond, cloison avant avec rideau d'office, signaux lumineux.
+    Les sièges sont posés en JS. Plancher à y = 0, avant vers +Z, de z = -8 à 8. Hublots tous les 0,9 (z = 0,45 + k*0,9)."""
+    reset()
+    root = empty('cabine')
+    mat = white_material('cabine', 0.75, double=True)
+    glow = glow_material('neon', '#fff1d6', 2.2)
+    sign = glow_material('voyant', '#ffd27a', 3.0)
+    R, CY, L = 2.5, 0.9, 8.0
+    a0 = math.asin(-CY / R)
+    NA, NZ = 110, 400
+    win_y, win_h, win_w = 1.25, 0.36, 0.25
+    wins = [0.45 + k * 0.9 for k in range(-9, 9)]
+
+    def in_window(x, y, z):
+        if abs(x) < 1.5:
+            return False
+        for wz in wins:
+            dz, dy = (z - wz) / win_w, (y - win_y) / win_h
+            if dz ** 4 + dy ** 4 < 1:                     # hublot carré à coins arrondis (années 70)
+                return True
+        return False
+    verts, faces, cols = [], [], []
+    for i in range(NZ + 1):
+        z = -L + 2 * L * i / NZ
+        seam = min(abs(((z - 0.45 + 0.45) % 0.9) - 0.45), 0.45)      # joint entre panneaux, à mi-chemin entre 2 hublots
+        for j in range(NA + 1):
+            a = a0 + (math.pi - 2 * a0) * j / NA
+            x, y = R * math.cos(a), CY + R * math.sin(a)
+            verts.append(B(x, y, z))
+            if y < 0.5:
+                c = mix(lin('#5e3a26'), lin('#8c5a38'), y / 0.5)                # soubassement brun
+            elif y < 0.56:
+                c = lin('#c8742e')                                               # filet orange
+            elif y > 3.05:
+                c = lin('#f6f0e2')                                               # plafond
+            else:
+                c = mix(lin('#e2d6bc'), lin('#efe7d3'), (y - 0.56) / 2.4)        # parois beige
+                if seam < 0.02 and y < 2.3:
+                    c = c * 0.86                                                 # joint de panneau
+            cols.append(c)
+    for i in range(NZ):
+        for j in range(NA):
+            a, b = i * (NA + 1) + j, i * (NA + 1) + j + 1
+            c, d = a + NA + 1, b + NA + 1
+            ctr = (verts[a] + verts[b] + verts[c] + verts[d]) / 4
+            if in_window(ctr.x, ctr.z, -ctr.y):
+                continue
+            faces.append((a, c, d, b))
+    ob = make_object('paroi', verts, faces, cols, mat)
+    ob.parent = root
+    ax = math.asin((win_y - CY) / R)
+    wx = R * math.cos(ax)
+    for side in (-1, 1):
+        for k, wz in enumerate(wins):
+            # Entourage creux (cadre épais arrondi, plastique crème)
+            bpy.ops.mesh.primitive_torus_add(major_radius=1, minor_radius=0.12, major_segments=32, minor_segments=10)
+            t = bpy.context.active_object
+            t.scale = (win_h + 0.06, win_w + 0.06, 0.6)
+            t.rotation_euler = (0, math.pi / 2, 0)
+            t.location = B(side * wx * 0.992, win_y, wz)
+            finish(t, root, mat, '#d8cbb0')
+            # Rideau du hublot, plus ou moins baissé selon le hublot
+            drop = (0.15, 0.45, 0.25, 0.6, 0.1, 0.35)[(k + (side > 0) * 2) % 6]
+            if drop > 0.12:
+                h = 2 * win_h * drop
+                part(root, mat, 'box', (0.02, h, 2 * win_w + 0.02), (side * (wx + 0.01), win_y + win_h - h / 2, wz),
+                     shade('#efe4c8', '#d9c9a2', win_y, win_y + win_h), 0.008)
+    # Plancher : moquette bleu nuit à motif discret, chemin d'allée rouge bordé d'or
+    def carpet(p, f):
+        if abs(p.x) < 0.27:
+            return lin('#b8302a')
+        if abs(p.x) < 0.31:
+            return lin('#c99a3a')
+        return lin('#3c4a60') if (int((p.x + 9) / 0.25) + int((p.z + 9) / 0.25)) % 2 else lin('#43536b')
+    part(root, mat, 'box', (4.8, 0.06, 2 * L), (0, -0.03, 0), carpet, 0)
+    # Coffres à bagages fermés (silhouette typique d'une cabine d'avion) : portes bombées, joint tous les 0,9 avec loquet,
+    # dessous : panneaux passagers (liseuses allumées, aérateur). Le volume est un profil extrudé le long de l'avion.
+    BIN = [(2.14, 2.2), (1.22, 2.2), (1.1, 2.3), (1.04, 2.48), (1.06, 2.66), (1.14, 2.84), (1.22, 2.93), (1.44, 2.95)]
+    for side in (-1, 1):
+        bv, bf, bc = [], [], []
+        NZB = 160
+        for i in range(NZB + 1):
+            z = -L + 2 * L * i / NZB
+            seam = min(abs(((z - 0.45 + 0.45) % 0.9) - 0.45), 0.45)
+            for k, (x, y) in enumerate(BIN):
+                bv.append(B(side * x, y, z))
+                c = lin('#efe7d6') if k else lin('#ddd2bb')
+                if 1 < k < 7 and seam < 0.012:
+                    c = lin('#b9ad94')                                        # joint entre deux portes
+                bc.append(c)
+        n = len(BIN)
+        for i in range(NZB):
+            for k in range(n - 1):
+                a = i * n + k
+                bf.append((a, a + n, a + n + 1, a + 1) if side > 0 else (a, a + 1, a + n + 1, a + n))
+        o = make_object('coffres', bv, bf, bc, mat); o.parent = root
+        for k in range(18):
+            z = -L + 0.45 + k * 0.9 + 0.45
+            part(root, mat, 'box', (0.03, 0.05, 0.22), (side * 1.035, 2.5, z - 0.45 + 0.2), '#8a8f96', 0.01)   # loquet
+            part(root, mat, 'box', (0.5, 0.05, 0.34), (side * 1.62, 2.17, z - 0.45), '#d6cbb3', 0.02)       # panneau passager
+            for dx in (-0.12, 0.12):
+                part(root, sign, 'cyl', (0.06, 0.02, 0.06), (side * (1.62 + dx), 2.14, z - 0.5), '#ffffff', 0, sides=12)
+            part(root, mat, 'sphere', (0.07, 0.05, 0.07), (side * 1.62, 2.14, z - 0.35), '#9aa3ad', sides=12)
+        # Lumière indirecte : bande lumineuse le long du haut des coffres, qui éclaire le plafond
+        part(root, glow, 'box', (0.05, 0.03, 2 * L - 0.4), (side * 1.2, 2.955, 0), '#ffffff', 0.005)
+    # Plafond bas légèrement voûté entre les coffres (cache le haut du tube : on se sent dans un avion, pas dans une salle)
+    cv, cf, cc = [], [], []
+    for i in range(41):
+        z = -L + 2 * L * i / 40
+        for j in range(17):
+            x = -1.24 + 2.48 * j / 16
+            cv.append(B(x, 2.97 + 0.16 * (1 - (x / 1.24) ** 2), z)); cc.append(lin('#f6f0e2'))
+    for i in range(40):
+        for j in range(16):
+            a = i * 17 + j
+            cf.append((a, a + 1, a + 18, a + 17))
+    o = make_object('plafond', cv, cf, cc, mat); o.parent = root
+    # Cloison avant : panneau, rideau d'office plissé orange, signaux lumineux, couronne de Noël
+    part(root, mat, 'box', (4.9, 3.5, 0.12), (0, 1.75, L), shade('#e6dcc3', '#cdbf9f', 0, 3.4), 0)
+    verts, faces, cols = [], [], []
+    NWV, NHV = 40, 12
+    for i in range(NHV + 1):
+        y = 0.02 + 2.15 * i / NHV
+        for j in range(NWV + 1):
+            x = -0.55 + 1.1 * j / NWV
+            verts.append(B(x, y, L - 0.1 - 0.05 * math.sin(j / NWV * math.pi * 9)))
+            cols.append(mix(lin('#a9471b'), lin('#e8772e'), 0.6 + 0.4 * math.sin(j / NWV * math.pi * 9)))
+    for i in range(NHV):
+        for j in range(NWV):
+            k = i * (NWV + 1) + j
+            faces.append((k, k + 1, k + NWV + 2, k + NWV + 1))
+    ob = make_object('rideau', verts, faces, cols, mat); ob.parent = root
+    part(root, mat, 'cyl', (0.03, 1.3, 0.03), (0, 2.2, L - 0.1), '#c0c6cc', 0, rot=(0, 0, math.pi / 2), sides=8)
+    for x in (-1.15, 1.15):                                                # « attachez vos ceintures » / « ne pas fumer »
+        part(root, mat, 'box', (0.62, 0.26, 0.06), (x, 2.78, L - 0.08), '#2a2d33', 0.02)
+        part(root, sign, 'box', (0.5, 0.16, 0.02), (x, 2.78, L - 0.12), '#ffffff', 0.01)
+    part(root, mat, 'box', (4.9, 3.5, 0.12), (0, 1.75, -L), '#d8cbb0', 0)
+    export(root, 'cabine.glb')
+
+
+def build_plane():
+    """Avion de ligne à 4 turbopropulseurs des années 60-70 (vu de l'extérieur), livrée générique (pas de compagnie réelle) :
+    dessus blanc, ventre alu, bande bleue au niveau des hublots, dérive bleue. Tout est lofté (sections lisses) :
+    fuselage avec nez arrondi et queue relevée, ailes et empennages à vrai profil d'aile, nacelles ovales, hélices à larges pales.
+    Deux morceaux pour la rupture en vol : 'avant' (nez, ailes, moteurs) et 'arriere' (queue).
+    Hélices à part ('helice_1' à 'helice_4', pivot sur leur moyeu, axe Z) pour les faire tourner en JS. Nez vers +Z."""
+    reset()
+    root = empty('avion')
+    mat = white_material('avion', 0.38)
+    front, back = empty('avant'), empty('arriere')
+    front.parent = root; back.parent = root
+    WHITE, ALU, BLUE, NAVY = lin('#f7f8fa'), lin('#b9c1cb'), lin('#1f5fb0'), lin('#14243a')
+    R, CUT = 1.3, -1.5
+
+    def loft(name, sections, color_fn, parent, cap0=None, cap1=None):
+        """Relie des sections (listes de points Three.js de même taille, fermées) ; bouchons optionnels (couleur)."""
+        n = len(sections[0])
+        verts, faces, cols = [], [], []
+        for sec in sections:
+            for q in sec:
+                verts.append(B(*q)); cols.append(color_fn(Vector(q)))
+        for i in range(len(sections) - 1):
+            for j in range(n):
+                a, b = i * n + j, i * n + (j + 1) % n
+                faces.append((a, b, b + n, a + n))
+        for cap, i in ((cap0, 0), (cap1, len(sections) - 1)):
+            if cap is None:
+                continue
+            c = sum((Vector(q) for q in sections[i]), Vector((0, 0, 0))) / n
+            k = len(verts); verts.append(B(*c)); cols.append(lin(cap) if isinstance(cap, str) else color_fn(c))
+            for j in range(n):
+                faces.append((i * n + j, i * n + (j + 1) % n, k))
+        ob = make_object(name, verts, faces, cols, mat)
+        fix_normals(ob)
+        ob.modifiers.new('normales', 'WEIGHTED_NORMAL')
+        ob.parent = parent
+        return ob
+
+    # ---------- Fuselage : nez en ogive qui plonge un peu, queue qui remonte en s'affinant
+    def radius(z):
+        if z > 8.0:
+            k = (z - 8.0) / 3.6
+            return R * (1 - k ** 2.2) ** 0.5 if k < 1 else 0.0
+        if z < -5.5:
+            return R * (1 - 0.86 * smooth(-5.5, -11.4, z) ** 1.2)
+        return R
+    def center(z):
+        return 0.72 * smooth(-5.5, -11.4, z) - 0.28 * smooth(8.0, 11.6, z)
+
+    WINS = [-8.2 + k * 0.62 for k in range(28)]          # hublots
+    def livery(p):
+        yr = p.y - center(p.z)
+        side = abs(p.x) > 0.25
+        if side and 0.2 < yr < 0.46 and -8.5 < p.z < 9.0:          # hublots arrondis (sur la bande bleue)
+            for wz in WINS:
+                dz, dy = (p.z - wz) / 0.13, (yr - 0.33) / 0.13
+                if dz ** 4 + dy ** 4 < 1:
+                    return NAVY
+        if 0.08 < yr < 0.58 and p.z < 9.3:
+            return BLUE                                               # bande bleue
+        if 0.58 < yr < 0.64 and p.z < 9.3:
+            return lin('#9cc3ee')                                     # filet clair au-dessus
+        if yr < -0.42:
+            return ALU
+        return WHITE
+
+    NS = 72
+    def fus_section(z):
+        r, c = max(radius(z), 0.004), center(z)
+        # section légèrement ovale (plus haute que large)
+        return [(r * 0.97 * math.cos(j / NS * math.tau), c + r * 1.03 * math.sin(j / NS * math.tau), z) for j in range(NS)]
+    def zs(a, b, step):
+        n = max(2, int(abs(b - a) / step))
+        return [a + (b - a) * i / n for i in range(n + 1)]
+    loft('fuselage_avant', [fus_section(z) for z in zs(CUT, 11.6, 0.04)], livery, front, cap0='#33363d', cap1=None)
+    loft('fuselage_arriere', [fus_section(z) for z in zs(-11.4, CUT, 0.04)], livery, back, cap0=None, cap1='#33363d')
+    # Vitres du cockpit : panneaux à part, posés sur le nez (bords nets), reflet du ciel plus clair en haut
+    def on_nose(z, phi, lift=0.012):
+        r, c = radius(z) + lift, center(z)
+        return (r * 0.97 * math.sin(phi), c + r * 1.03 * math.cos(phi), z)
+    panes = [((10.28, 10.78), (0.07, 0.78), (0.07, 0.62)),      # pare-brise avant : (z0, z1), angles en bas, angles en haut
+             ((9.62, 10.2), (0.86, 1.2), (0.84, 1.12))]          # vitre latérale
+    for side in (-1, 1):
+        for (z0, z1), (pa, pb), (qa, qb) in panes:
+            verts, faces, cols = [], [], []
+            N = 10
+            for i in range(N + 1):
+                z = z0 + (z1 - z0) * i / N
+                f = i / N
+                a0, a1 = pa + (qa - pa) * f, pb + (qb - pb) * f
+                for j in range(N + 1):
+                    ph = a0 + (a1 - a0) * j / N
+                    verts.append(B(*on_nose(z, side * ph)))
+                    cols.append(mix(lin('#0e1828'), lin('#5a7ea8'), f * 0.8))
+            for i in range(N):
+                for j in range(N):
+                    k = i * (N + 1) + j
+                    faces.append((k, k + 1, k + N + 2, k + N + 1))
+            ob = make_object('vitre', verts, faces, cols, mat)
+            fix_normals(ob)
+            ob.parent = front
+
+    # ---------- Profil d'aile (NACA 4 chiffres symétrique), pointes arrondies
+    def airfoil(t, n=36):
+        pts = []
+        for i in range(n):
+            a = i / n * math.tau
+            x = 0.5 * (1 + math.cos(a))                                  # 1 (bord de fuite) -> 0 -> 1
+            y = 5 * t * (0.2969 * math.sqrt(x) - 0.126 * x - 0.3516 * x ** 2 + 0.2843 * x ** 3 - 0.1036 * x ** 4)
+            pts.append((x, y if a < math.pi else -y))
+        return pts
+    def surface(name, parent, stations, color_fn, orient='h'):
+        """stations : (position du bord d'attaque (x, y, z), corde, épaisseur relative). Corde selon -Z."""
+        secs = []
+        for (lx, ly, lz), chord, t in stations:
+            prof = airfoil(t)
+            if orient == 'h':
+                secs.append([(lx, ly + y * chord, lz - x * chord) for x, y in prof])
+            else:
+                secs.append([(lx + y * chord, ly, lz - x * chord) for x, y in prof])
+        return loft(name, secs, color_fn, parent, cap0=None, cap1=None)
+    def rounded(stations):
+        """Ajoute un bout arrondi : la dernière section se resserre vers une pointe."""
+        (lx, ly, lz), c, t = stations[-1]
+        out = list(stations)
+        for k, s in ((1, 0.12), (2, 0.2), (3, 0.26)):
+            f = (1 - (k / 3.2) ** 2) ** 0.5
+            dx = s if abs(lx) > 0.01 or True else 0
+            out.append(((lx, ly, lz - c * (1 - f) * 0.5), c * f, t * f))
+        return out
+
+    wing_col = lambda p: ALU if p.y < -0.62 + 0.06 * abs(p.x) / 11 else lin('#eef0f3')
+    for side in (-1, 1):
+        st = []
+        for i in range(13):
+            s = i / 12
+            st.append(((side * (0.6 + 11.0 * s), -0.78 + 0.55 * s, 2.55 - 0.9 * s), 3.9 - 2.3 * s, 0.16 - 0.05 * s))
+        tip = st[-1]
+        for k, f in ((1, 0.8), (2, 0.5), (3, 0.15)):
+            (lx, ly, lz), c, t = tip
+            st.append(((lx + side * 0.12 * k, ly, lz - c * (1 - f) * 0.45), c * f, t))
+        surface('aile', front, st, wing_col, 'h')
+        # Raccord aile-fuselage (carénage)
+        part(front, mat, 'sphere', (1.6, 0.7, 4.6), (side * 0.75, -0.85, 0.6), ALU if False else '#dfe3e8', sides=32)
+
+        # ---------- Nacelles : ovales, entrée d'air sous le capot, sortie au-dessus de l'aile
+        for n, x in enumerate((3.4, 6.9)):
+            wy = -0.78 + 0.55 * (x - 0.6) / 11.0
+            nz = zs(-1.9, 3.35, 0.08)
+            secs = []
+            for z in nz:
+                k = (z + 1.9) / 5.25
+                r = 0.62 * (math.sin(min(1, k * 1.25) * math.pi / 2) ** 0.6) * (1 - 0.25 * smooth(0.85, 1.0, k))
+                r = max(r, 0.05)
+                cy = wy + 0.05 + 0.12 * (1 - k)
+                secs.append([(side * x + r * 0.92 * math.cos(j / 40 * math.tau), cy + r * 1.08 * math.sin(j / 40 * math.tau), z) for j in range(40)])
+            nac_col = lambda p: ALU if p.y < wy - 0.2 else (lin('#f4f5f7'))
+            loft('nacelle', secs, nac_col, front, cap0=None, cap1='#dfe3e8')
+            part(front, mat, 'cyl', (0.22, 0.6, 0.22), (side * x + side * 0.25, wy + 0.42, -0.6), '#5a5f68', 0.03, rot=(math.pi / 2 - 0.2, 0, 0), sides=16)  # tuyère
+            # Hélice : cône (casserole) + 4 pales larges vrillées, bouts jaunes
+            hub = empty(f'helice_{(2 if side > 0 else 0) + n + 1}')
+            hub.location = B(side * x, wy + 0.05 + 0.12 * (1 - 3.35 / 5.25 - 1.9 / 5.25), 3.55)
+            hub.parent = front
+            spin = []
+            for z in zs(-0.2, 0.75, 0.05):
+                k = (z + 0.2) / 0.95
+                r = 0.46 * (1 - k ** 1.8) ** 0.5
+                spin.append([(r * math.cos(j / 32 * math.tau), r * math.sin(j / 32 * math.tau), z) for j in range(32)])
+            loft('casserole', spin, lambda p: lin('#e9ecf0'), hub, cap0='#e9ecf0', cap1=None)
+            for b in range(4):
+                a0 = b * math.pi / 2 + 0.4
+                secs = []
+                for i in range(12):
+                    s = i / 11
+                    rr = 0.3 + 1.75 * s
+                    chord = (0.26 + 0.22 * math.sin(math.pi * min(1, s * 1.2)) ) * (1 - 0.7 * smooth(0.85, 1.0, s))
+                    twist = 0.95 - 0.75 * s
+                    sec = []
+                    for x2, y2 in airfoil(0.09, 16):
+                        u = (x2 - 0.4) * chord                             # le long de la corde
+                        v = y2 * chord
+                        # repère de la pale : rayon selon (cos a0, sin a0), corde tournée de « twist » vers l'axe Z
+                        tx, ty = -math.sin(a0), math.cos(a0)
+                        cu, cz = math.cos(twist), math.sin(twist)
+                        px = rr * math.cos(a0) + tx * (u * cu) + 0 * v
+                        py = rr * math.sin(a0) + ty * (u * cu)
+                        pz = -u * cz + v
+                        sec.append((px, py, pz))
+                    secs.append(sec)
+                loft('pale', secs, lambda p: lin('#f2c230') if p.length > 1.85 else lin('#1d2026'), hub, cap0=None, cap1='#f2c230')
+
+    # ---------- Empennage : dérive en flèche avec carénage dorsal, stabilisateurs avec dièdre
+    fin_col = lambda p: (lin('#ffffff') if 2.4 < p.y < 2.75 else BLUE) if p.y > 1.6 else WHITE
+    st = [((0, 1.2 + 3.6 * s, -7.0 - 3.3 * s), 4.4 - 2.6 * s, 0.13 - 0.03 * s) for s in [i / 10 for i in range(11)]]
+    (lx, ly, lz), c, t = st[-1]
+    st += [((lx, ly + 0.12 * k, lz - c * (1 - f) * 0.45), c * f, t) for k, f in ((1, 0.75), (2, 0.4), (3, 0.08))]
+    surface('derive', back, st, fin_col, 'v')
+    st = [((0, 0.55 + 0.9 * s, -4.8 - 2.6 * s), 4.0 * (1 - s) + 0.8, 0.12) for s in [i / 6 for i in range(7)]]
+    surface('carenage_dorsal', back, st, WHITE and (lambda p: WHITE), 'v')
+    for side in (-1, 1):
+        st = [((side * (0.3 + 4.4 * s), 1.05 + 0.35 * s, -8.7 - 1.2 * s), 2.7 - 1.4 * s, 0.11) for s in [i / 8 for i in range(9)]]
+        (lx, ly, lz), c, t = st[-1]
+        st += [((lx + side * 0.1 * k, ly, lz - c * (1 - f) * 0.45), c * f, t) for k, f in ((1, 0.75), (2, 0.4), (3, 0.1))]
+        surface('stabilisateur', back, st, lambda p: lin('#eef0f3'), 'h')
+    # Feux de navigation
+    part(front, mat, 'sphere', (0.16, 0.12, 0.3), (-11.75, -0.24, 1.75), '#e23b3b', sides=12)
+    part(front, mat, 'sphere', (0.16, 0.12, 0.3), (11.75, -0.24, 1.75), '#2fbf3a', sides=12)
+    export(root, 'avion.glb')
+
+
+# ---------------------------------------------------------------- Jungle d'Amazonie (Juliane, 1971)
+def _blob(root, mat, center, size, color_fn, seed, sides=44):
+    """Touffe de feuillage : sphère bosselée (bruit), couleur selon la hauteur."""
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=sides, ring_count=sides // 2, radius=1)
+    ob = bpy.context.active_object
+    off = Vector((seed * 3.1, seed * 1.7, seed * 2.3))
+    for v in ob.data.vertices:
+        d = v.co.copy()
+        v.co = d * (1 + 0.22 * noise.noise(d * 1.6 + off) + 0.08 * noise.noise(d * 4.5 + off))
+    ob.scale = (size[0], size[2], size[1])
+    ob.location = B(*center)
+    return finish(ob, root, mat, color_fn)
+
+
+def _leaf_strip(verts, faces, cols, spine, side, widths, col_fn):
+    """Feuille = bande le long d'une nervure (liste de points), largeur variable."""
+    base = len(verts)
+    n = len(spine)
+    for i, p in enumerate(spine):
+        w = widths[i]
+        for s in (-1, 1):
+            q = p + side * (w * s)
+            verts.append(B(q.x, q.y, q.z)); cols.append(col_fn(i / (n - 1), s))
+        verts.append(B(p.x, p.y + 0.01, p.z)); cols.append(col_fn(i / (n - 1), 0) * 0.8)
+    for i in range(n - 1):
+        a = base + i * 3
+        faces.append((a, a + 3, a + 5, a + 2)); faces.append((a + 2, a + 5, a + 4, a + 1))
+
+
+def build_jungle_tree(name='arbre_jungle', seed=1, H=10.0, flat=False):
+    """Grand arbre de la forêt amazonienne : tronc clair à contreforts, branches, couronne de touffes bosselées, lianes.
+    flat=True : couronne en parasol (arbre émergent)."""
+    reset()
+    rnd = random.Random(seed)
+    root = empty(name)
+    mat = white_material(name, 0.9)
+    bark = lambda s, j: mix(lin('#5a4a38'), lin('#9a8a72'), 0.35 + 0.35 * math.sin(j * 1.9 + s * 9) * 0.5 + 0.3 * s) * (0.9 + 0.1 * math.sin(j * 5.3))
+    path = [Vector((0.25 * math.sin(s * 2.2 + seed), s * H, 0.2 * math.sin(s * 1.7 + seed * 2))) for s in (i / 40 for i in range(41))]
+    radii = [(0.5 - 0.28 * s) * (1 + 0.6 * math.exp(-s * 14)) for s in (i / 40 for i in range(41))]
+    v, f, c = tube(path, radii, 16, bark)
+    ob = make_object('tronc', v, f, c, mat); fix_normals(ob); ob.parent = root
+    # Contreforts (racines en planches) au pied
+    for k in range(5):
+        a = k / 5 * math.tau + rnd.uniform(-0.3, 0.3)
+        L = rnd.uniform(1.0, 1.6)
+        verts = [B(0, 0, 0), B(math.cos(a) * L, 0, math.sin(a) * L), B(0, rnd.uniform(1.4, 2.2), 0)]
+        o = make_object('contrefort', verts, [(0, 1, 2)], [lin('#6e5c46')] * 3, mat)
+        m = o.modifiers.new('ep', 'SOLIDIFY'); m.thickness = 0.12
+        o.parent = root
+    top = path[-1]
+    green = [lin('#1f5a24'), lin('#2d7030'), lin('#3f8a36'), lin('#245f2a'), lin('#4a9a3c')]
+    tips = []
+    nb = 5 if not flat else 6
+    for k in range(nb):
+        a = k / nb * math.tau + rnd.uniform(-0.4, 0.4)
+        y0 = H * rnd.uniform(0.72, 0.92)
+        L = rnd.uniform(2.2, 3.4) * (1.3 if flat else 1)
+        rise = rnd.uniform(1.0, 2.2) * (0.5 if flat else 1)
+        p0 = Vector((path[int(y0 / H * 40)].x, y0, path[int(y0 / H * 40)].z))
+        bp = [p0 + Vector((math.cos(a) * L * s, rise * s - 0.4 * s * s, math.sin(a) * L * s)) for s in (i / 8 for i in range(9))]
+        v, f, c = tube(bp, [0.16 * (1 - 0.7 * s) for s in (i / 8 for i in range(9))], 8, bark)
+        o = make_object('branche', v, f, c, mat); fix_normals(o); o.parent = root
+        tips.append(bp[-1])
+    tips.append(Vector((top.x, H + 0.3, top.z)))
+    for i, t in enumerate(tips):
+        g = green[rnd.randrange(len(green))]
+        col = lambda p, f, g=g: mix(g * 0.55, g * 1.25, smooth(H * 0.7, H + 2.5, p.y))
+        sx = rnd.uniform(1.8, 2.6) * (1.4 if flat else 1)
+        _blob(root, mat, (t.x, t.y + 0.4, t.z), (sx, sx * (0.45 if flat else 0.7), sx), col, seed * 10 + i)
+    # Lianes qui pendent des branches
+    for k in range(4):
+        t = tips[rnd.randrange(len(tips) - 1)]
+        drop = rnd.uniform(4, 7)
+        pts = [Vector((t.x * (1 - s * 0.2), t.y - drop * s, t.z * (1 - s * 0.2) + 0.3 * math.sin(s * 3))) for s in (i / 12 for i in range(13))]
+        v, f, c = tube(pts, [0.035] * 13, 6, lambda s, j: lin('#3d5a2a'))
+        o = make_object('liane', v, f, c, mat); fix_normals(o); o.parent = root
+    export(root, name + '.glb')
+
+
+def build_fern():
+    """Fougère : une dizaine de frondes arquées, découpées en folioles."""
+    reset()
+    rnd = random.Random(5)
+    root = empty('fougere')
+    mat = white_material('fougere', 0.8, double=True)
+    verts, faces, cols = [], [], []
+    for k in range(11):
+        a = k / 11 * math.tau + rnd.uniform(-0.2, 0.2)
+        fwd, side = Vector((math.cos(a), 0, math.sin(a))), Vector((-math.sin(a), 0, math.cos(a)))
+        L = rnd.uniform(0.9, 1.4)
+        spine = [fwd * (L * s) + Vector((0, 0.9 * s - 0.85 * s * s, 0)) for s in (i / 14 for i in range(15))]
+        widths = [0.16 * math.sin(math.pi * min(1, (i / 14) * 1.1)) * (1 + 0.35 * (i % 2)) + 0.005 for i in range(15)]
+        g = rnd.uniform(0.85, 1.15)
+        _leaf_strip(verts, faces, cols, spine, side, widths, lambda t, s, g=g: mix(lin('#1f5a1f'), lin('#5fae3a'), t * 0.8 + 0.1 * s) * g)
+    o = make_object('frondes', verts, faces, cols, mat); o.parent = root
+    export(root, 'fougere.glb')
+
+
+def build_banana():
+    """Bananier sauvage (héliconia) : tige courte, 7 grandes feuilles larges et arquées, un peu déchirées."""
+    reset()
+    rnd = random.Random(9)
+    root = empty('bananier')
+    mat = white_material('bananier', 0.7, double=True)
+    v, f, c = tube([Vector((0, s * 1.4, 0)) for s in (i / 8 for i in range(9))], [0.12 - 0.04 * s for s in (i / 8 for i in range(9))], 10,
+                   lambda s, j: mix(lin('#4a6a2a'), lin('#7a9a3a'), s))
+    o = make_object('tige', v, f, c, mat); fix_normals(o); o.parent = root
+    verts, faces, cols = [], [], []
+    for k in range(7):
+        a = k / 7 * math.tau + rnd.uniform(-0.3, 0.3)
+        fwd, side = Vector((math.cos(a), 0, math.sin(a))), Vector((-math.sin(a), 0, math.cos(a)))
+        L = rnd.uniform(1.6, 2.2)
+        y0 = 1.0 + 0.35 * rnd.random()
+        spine = [Vector((0, y0, 0)) + fwd * (L * s) + Vector((0, 1.1 * s - 1.3 * s * s, 0)) for s in (i / 16 for i in range(17))]
+        widths = [0.38 * math.sin(math.pi * (i / 16)) ** 0.6 * (0.75 if (i * 7 + k) % 5 == 0 else 1) + 0.01 for i in range(17)]
+        _leaf_strip(verts, faces, cols, spine, side, widths, lambda t, s: mix(lin('#2a6a24'), lin('#6ab84a'), 0.3 + 0.5 * t + 0.15 * s))
+    o = make_object('feuilles', verts, faces, cols, mat); o.parent = root
+    export(root, 'bananier.glb')
+
+
+def build_hut():
+    """Cabane de bûcherons au bord de la rivière : plancher sur pilotis, murs de planches ouverts devant,
+    toit de palmes à deux pans avec franges, échelle, bidons et outils. Entrée face à +Z (la rivière)."""
+    reset()
+    root = empty('cabane')
+    mat = white_material('cabane', 0.9)
+    wood = lambda p, f: mix(lin('#6b4a2e'), lin('#9a7448'), 0.5 + 0.5 * math.sin(p.x * 23 + p.y * 3))
+    for x in (-1.6, 1.6):                                                                    # pilotis (s'arrêtent sous le toit)
+        for z in (-1.2, 1.2):
+            part(root, mat, 'cyl', (0.14, 2.55, 0.14), (x, 1.275, z), '#5a4028', 0.02, sides=10)
+    part(root, mat, 'box', (3.6, 0.1, 2.8), (0, 0.7, 0), wood, 0.02)                        # plancher
+    for i in range(9):                                                                       # planches du mur du fond
+        part(root, mat, 'box', (0.38, 1.7, 0.05), (-1.55 + i * 0.39, 1.6, -1.3), wood, 0.015)
+    for x in (-1.75, 1.75):
+        for i in range(6):
+            part(root, mat, 'box', (0.05, 1.7, 0.4), (x, 1.6, -1.1 + i * 0.42), wood, 0.015)
+    # Toit de palmes : deux pans pleins faits de trois rangées de chaume qui se chevauchent (comme des tuiles),
+    # faîtage en bois, pignons fermés par des planches. Pas de pièces qui pendent dans le vide.
+    A, RY = 0.62, 3.72                                                                       # pente du toit, hauteur du faîtage
+    thatch = lambda p, f: mix(lin('#8a7a42'), lin('#c9b06a'), 0.5 + 0.5 * math.sin(p.x * 13 + p.z * 5)) * (0.85 + 0.15 * math.sin(p.x * 41))
+    for s in (-1, 1):
+        part(root, mat, 'box', (4.3, 0.1, 2.15), (0, RY - 1.05 * math.sin(A) - 0.06, s * 1.05 * math.cos(A)), thatch, 0.03, rot=(s * A, 0, 0))
+        for k, d in enumerate((0.45, 1.05, 1.68)):                                           # rangées, de haut en bas
+            off = 0.07 + 0.05 * k
+            part(root, mat, 'box', (4.45 - 0.05 * k, 0.16, 0.85),
+                 (0, RY - d * math.sin(A) + off * math.cos(A), s * (d * math.cos(A) + off * math.sin(A))), thatch, 0.07, rot=(s * A, 0, 0))
+    part(root, mat, 'cyl', (0.16, 4.6, 0.16), (0, RY + 0.12, 0), '#5a4028', 0.03, rot=(0, 0, math.pi / 2), sides=12)  # faîtage
+    gv, gf, gc = [], [], []
+    for x in (-1.78, 1.78):                                                                  # pignons triangulaires en planches
+        b = len(gv)
+        gv += [B(x, 2.45, -1.62), B(x, 2.45, 1.62), B(x, RY - 0.05, 0)]
+        gc += [lin('#6b4a2e')] * 3
+        gf.append((b, b + 1, b + 2))
+    o = make_object('pignons', gv, gf, gc, white_material('pignons', 0.9, double=True)); o.parent = root
+    # Échelle vers la rivière
+    for x in (-0.3, 0.3):
+        part(root, mat, 'box', (0.07, 1.0, 0.07), (x, 0.4, 1.75), '#5a4028', 0.02, rot=(0.45, 0, 0))
+    for k in range(3):
+        part(root, mat, 'box', (0.62, 0.05, 0.06), (0, 0.15 + k * 0.25, 1.85 - k * 0.11), '#6b4a2e', 0.01)
+    # Bidons d'essence
+    for x, c in ((0.5, '#b8402a'), (0.85, '#2f5f8a')):
+        part(root, mat, 'cyl', (0.26, 0.42, 0.26), (x, 0.96, -0.8), c, 0.03, sides=16)
+    export(root, 'cabane.glb')
+
+
+def build_canoe():
+    """Pirogue en bois creusé (longue, étroite, pointes relevées)."""
+    reset()
+    root = empty('pirogue')
+    mat = white_material('pirogue', 0.85, double=True)
+    verts, faces, cols = [], [], []
+    N, M = 30, 12
+    for i in range(N + 1):
+        s = i / N
+        z = -2.2 + 4.4 * s
+        w = 0.42 * math.sin(math.pi * s) ** 0.7
+        lift = 0.18 * (abs(s - 0.5) * 2) ** 3
+        for j in range(M + 1):
+            a = math.pi * j / M
+            verts.append(B(-math.cos(a) * w, 0.32 + lift - math.sin(a) * 0.32 * math.sin(math.pi * s) ** 0.5, z))
+            cols.append(mix(lin('#4a3020'), lin('#8a6040'), j / M if j < M / 2 else 1 - j / M))
+    for i in range(N):
+        for j in range(M):
+            a = i * (M + 1) + j
+            faces.append((a, a + 1, a + M + 2, a + M + 1))
+    o = make_object('coque', verts, faces, cols, mat); o.parent = root
+    export(root, 'pirogue.glb')
+
+
 os.makedirs(OUT, exist_ok=True)
 if '--perso' in sys.argv:
     build_perso()
@@ -1203,6 +2382,38 @@ elif '--palmier' in sys.argv:      # palmier seul
     build_palm()
 elif '--requin' in sys.argv:       # requin seul (ajouter --apercu pour les images de contrôle)
     build_shark()
+elif '--fille' in sys.argv:        # variantes des vidéos : fille (queue de cheval), adultes
+    build_perso(fille=True)
+    build_perso(adulte=True)
+    build_perso(fille=True, adulte=True)
+elif '--lunettes' in sys.argv:     # Juliane aujourd'hui (vidéo) : adulte, queue de cheval, lunettes
+    build_perso(fille=True, adulte=True, lunettes=True)
+elif '--classe' in sys.argv:       # salle de classe de Tilly (vidéos)
+    build_classroom()
+    build_desk()
+elif '--sieges' in sys.argv:       # Juliane : sièges, cabine, avion
+    build_seats()
+    build_cabin()
+    build_plane()
+elif '--avion' in sys.argv:        # avion seul (Juliane)
+    build_plane()
+elif '--jungle' in sys.argv:       # décor de la jungle (Juliane)
+    build_jungle_tree('arbre_jungle', 1, 10.0)
+    build_jungle_tree('arbre_jungle2', 4, 13.0, flat=True)
+    build_fern()
+    build_banana()
+    build_hut()
+    build_canoe()
+elif '--cabine' in sys.argv:       # cabine + sièges (Juliane)
+    build_seats()
+    build_cabin()
+elif '--plage' in sys.argv:        # décor des vidéos : hôtel thaï, parasols, transats, bateau, colline
+    build_hotel()
+    build_parasol('parasol', '#ff3b5c', '#ffffff')
+    build_parasol('parasol2', '#00b8c8', '#fff3c4')
+    build_lounger()
+    build_longtail()
+    build_hill()
 else:
     if '--volcan' not in sys.argv:
         build_palm()
