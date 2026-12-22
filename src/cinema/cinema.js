@@ -9,11 +9,12 @@ import { heightAt, SEA_LEVEL, GROUND_DETAIL } from '../world/island.js';
 import { createActors } from './actors.js';
 import { createStranded } from './stranded.js';
 import { createStorm } from './storm.js';
-import { createJungle } from './jungle.js';
+import { createJungle, riverX, RIVER_W } from './jungle.js';
+import { createLook } from './look.js';
 
 const WARMUP = 3; // secondes avant le début du film : les persos finissent d'apparaître
 
-export function createCinema({ name, record, renderer, scene, camera, players, disasters, sea, volcano }) {
+export function createCinema({ name, record, renderer, composer, scene, camera, players, disasters, sea, volcano }) {
   GROUND_DETAIL.value = 1; // sable détaillé pour les gros plans
   const film = FILMS[name];
   if (!film) return null;
@@ -59,12 +60,15 @@ export function createCinema({ name, record, renderer, scene, camera, players, d
   let storm = null;
   if (film.storm || film.jungle) for (const o of scene.children) if (!o.isLight && o.name !== 'ciel') o.visible = false;
   const stormReady = film.storm ? createStorm(scene, film.storm).then((s) => { storm = s; })
-    : film.jungle ? createJungle(scene, film.jungle).then((s) => { storm = s; }) : Promise.resolve();
+    : film.jungle ? createJungle(scene, { ...film.jungle, cast: film.cast, shots: film.shots }).then((s) => { storm = s; }) : Promise.resolve();
+
+  // Finition d'image (ombres de contact, flou de profondeur, étalonnage) pour les films de Juliane
+  const look = film.storm || film.jungle ? createLook({ composer, renderer, scene, camera, film }) : null;
 
   // Acteurs dirigés (Tilly, ses parents, les touristes)
   // « parent » dans la définition : l'acteur est accroché à un objet du décor (ex. Juliane sur ses sièges)
   let actors = null;
-  if (film.cast) Promise.all([createActors(scene, film.cast, film.floor ?? null), stormReady]).then(([a]) => {
+  if (film.cast) Promise.all([createActors(scene, film.cast, film.floor ?? null, !!(film.storm || film.jungle)), stormReady]).then(([a]) => {
     for (const ac of a.list) if (ac.d.parent) scene.getObjectByName(ac.d.parent).add(ac.root);
     actors = a;
   });
@@ -117,13 +121,12 @@ export function createCinema({ name, record, renderer, scene, camera, players, d
     if (start === null) {
       if (t - first < WARMUP || (film.cast && !actors) || !custom) return; // on attend que tout soit chargé
       start = t;
-      if (record) startRecording();
+      if (record && !window.cineStills) startRecording();
     }
     const time = t - start;
     const dt = Math.min(0.1, t - last);
     last = t;
-    storm?.update(time, dt);
-    actors?.update(time, dt);
+    actors?.update(time, dt, camera);
     window.cineTime = time; // pour les captures de contrôle
     window.cineScene = scene; window.cineCamera = camera;
 
@@ -165,6 +168,9 @@ export function createCinema({ name, record, renderer, scene, camera, players, d
       camera.rotateZ(a * 0.4 * Math.sin(time * 23 + 3));
     }
     if (custom && film.update) film.update(time, dt, { scene, camera, ...custom });
+    const wader = film.jungle && actors?.list.map((a) => a.root.position).find((p) => p.y < -0.3 && Math.abs(p.x - riverX(p.z)) < RIVER_W);
+    storm?.update(time, dt, { camera, wader });
+    look?.(shot, l0);
 
     if (time >= film.duration && !done) {
       done = true;
@@ -173,7 +179,15 @@ export function createCinema({ name, record, renderer, scene, camera, players, d
   }
 
   // Appelé après le rendu : envoie l'image au fichier vidéo
-  function captured() { if (encoder && !done) grab(); }
+  // window.cineStills = [t1, t2...] (avec &rec=1) : images fixes au temps exact au lieu de la vidéo, pour les contrôles
+  function captured() {
+    if (encoder && !done) grab();
+    const want = window.cineStills;
+    if (want?.length && start !== null && window.cineTime >= want[0] - 1e-4) { (window.cineShots ??= []).push(renderer.domElement.toDataURL('image/png')); want.shift(); }
+  }
 
-  return { update, captured };
+  // En mode images fixes, on ne calcule pas les images entre deux captures (bien plus rapide)
+  const skipRender = () => !!window.cineStills && start !== null && !(window.cineStills.length && window.cineTime >= window.cineStills[0] - 0.05);
+
+  return { update, captured, skipRender };
 }

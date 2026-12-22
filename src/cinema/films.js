@@ -279,10 +279,13 @@ FILMS.chute = {
       { at: 3.4, from: [110, -40, 0], to: [85, -150, -95] },
     ],
   },
-  cast: [juliane()],
+  cast: [juliane([{ at: 0, look: 'cam' }, { at: 1.35, expr: 'peur', look: [2, -8, 5] }, { at: 2.1, look: [-3, -8, 5] }, { at: 2.9, expr: 'cri', look: 'cam' }])],
   shots: [
-    // Au-dessus d'elle, regard plongeant : la jungle minuscule tout en bas, la caméra se rapproche
-    { at: 0, dur: 6, fov: 50, from: [[1.0, 5.2, 2.6], [0, 0, -0.7]], to: [[0.7, 4.4, 2.1], [0, 0, -0.7]] },
+    // Accroche : ses yeux paniqués plein cadre, puis recul brutal qui découvre le vide, puis elle s'éloigne vers la jungle
+    { at: 0, dur: 0.55, fov: 50, from: [[-0.05, 1.75, 0.45], [-0.12, 1.1, -0.55]], to: [[-0.05, 1.85, 0.55], [-0.12, 1.1, -0.55]] },
+    { at: 0.55, dur: 0.65, fov: 50, from: [[-0.05, 1.85, 0.55], [-0.12, 1.1, -0.55]], to: [[1.0, 5.4, 2.7], [0, 0, -0.7]] },
+    { at: 1.2, dur: 2.5, fov: 50, from: [[1.0, 5.4, 2.7], [0, 0, -0.7]], to: [[0.8, 6.0, 2.6], [0, 0, -0.7]] },
+    { at: 3.7, dur: 2.3, fov: 50, from: [[0.8, 6.0, 2.6], [0, 0, -0.7]], to: [[0.5, 17, 5], [0, 0, -0.7]] },
   ],
 };
 
@@ -383,7 +386,7 @@ FILMS.cabine = {
     return r;
   },
   cast: [...cabinCast(), { model: 'perso_adulte_fille', color: '#1f3f7a', hair: '#2b1d14', x: 0, z: HOTESSE_Z, yaw: Math.PI,
-    script: [{ at: 0, face: [0, -6] }, { at: 1.2, mood: 'montre', face: [-1.3, HOTESSE_Z - 1.2] }] }],
+    expr: 'sourire', script: [{ at: 0, face: [0, -6], look: [0.6, 1.2, -4] }, { at: 1.0, mood: 'montre', expr: 'joie', face: [-1.3, HOTESSE_Z - 1.2], look: [-1.3, 1.1, HOTESSE_Z - 1.2] }, { at: 1.3, talk: true, face: [-1.3, HOTESSE_Z - 1.2] }] }],
   shots: [
     // Allée vue de l'arrière : les rangées de passagers, la guirlande, les cadeaux sur les porte-bagages
     { at: 0, dur: 3, fov: 50, from: [[0.1, 2.0, -6.0], [0.4, 1.0, 4]], to: [[0.1, 2.0, -4.8], [0.4, 1.0, 5]] },
@@ -397,7 +400,11 @@ FILMS.hublot = {
   players: 0, duration: 3.5, events: [], floor: 0, set: CABINE_FACE,
   storm: { calm: true, seats: false, flow: [0, 0, -14] },
   setup: (c) => cabinSetup(c, false),
-  cast: cabinCast([], [], [], true),
+  // Juliane regarde par le hublot, se tourne vers sa mère ; elles se sourient, complices
+  cast: cabinCast(
+    [{ at: 0, expr: 'sourire', look: [SIDE + 2.2, 1.35, ROW_J + 1.6] }, { at: 1.1, expr: 'joie', look: [SIDE, 1.25, ROW_J + 0.25] }, { at: 2.6, expr: 'sourire', look: [SIDE + 0.1, 0.75, ROW_J + 0.7] }],
+    [{ at: 0, expr: 'tendre', look: [SIDE + 0.66, 1.2, ROW_J + 0.2] }, { at: 1.6, expr: 'joie' }, { at: 2.3, expr: 'sourire', look: [SIDE, 0.7, ROW_J + 0.8] }, { at: 3.0, look: [SIDE + 0.66, 1.2, ROW_J + 0.2] }],
+    [{ at: 0, expr: 'sourire' }], true),
   shots: [{ at: 0, dur: 3.5, ...FACE_SHOT }],
 };
 
@@ -405,6 +412,7 @@ FILMS.hublot = {
 const FLASHES = [0.35, 1.45, 2.1];
 FILMS.turbulence = {
   players: 0, duration: 2.8, events: [], floor: 0, set: CABINE_FACE,
+  look: { gain: 1.35, vignette: 0.1 },
   storm: { seats: false, flow: [0, 0, -30], rain: false, light: 0.3 },
   setup: (c) => cabinSetup(c, true),
   update: (t, dt, { lamps, amb, gifts, skyMat }) => {
@@ -427,8 +435,8 @@ FILMS.turbulence = {
     }
   },
   cast: cabinCast(
-    [{ at: 0.4, expr: 'peur' }, { at: 1.5, expr: 'cri' }],
-    [{ at: 0.6, expr: 'peur' }, { at: 1.6, mood: 'panique' }], [{ at: 0.5, expr: 'peur' }], true),
+    [{ at: 0, expr: 'sourire', look: [SIDE, 1.2, ROW_J + 0.3] }, { at: 0.4, expr: 'surprise', look: [SIDE + 2, 1.5, ROW_J + 1.2] }, { at: 0.95, expr: 'peur', look: [SIDE, 3, ROW_J + 1.6] }, { at: 1.55, expr: 'cri', look: [SIDE - 0.4, 1.2, ROW_J + 1.4] }, { at: 2.2, expr: 'peur', look: [SIDE, 1.2, ROW_J + 0.3] }],
+    [{ at: 0, expr: 'sourire', look: [SIDE + 0.66, 1.2, ROW_J + 0.3] }, { at: 0.5, expr: 'inquiet', look: [SIDE - 0.5, 3, ROW_J + 1.6] }, { at: 1.1, expr: 'peur', look: [SIDE + 2, 1.4, ROW_J + 1.4] }, { at: 1.65, mood: 'panique', expr: 'cri', look: [SIDE + 0.66, 1.2, ROW_J + 0.5] }], [{ at: 0.5, expr: 'peur' }], true),
   shots: [{ at: 0, dur: 2.8, ...FACE_SHOT, shake: (t) => 0.03 + 0.05 * Math.max(0, Math.sin(t * 3)) }],
 };
 
@@ -630,7 +638,9 @@ const CRASH_PROPS = [
 FILMS.reveil = {
   players: 0, duration: 6, events: [], floor: 0,
   jungle: { clear: JUNGLE_CLEAR, props: CRASH_PROPS },
-  cast: [onSeat({ parent: 'sieges_sol', eyes: 'fermes', expr: 'peur', script: [{ at: 0, sit: true }, { at: 1.3, eyes: 'ouverts' }, { at: 2.1, expr: 'cri' }, { at: 2.7, expr: 'peur' }] })],
+  cast: [onSeat({ parent: 'sieges_sol', eyes: 'fermes', expr: 'epuise', script: [{ at: 0, sit: true }, { at: 1.1, eyes: 'ouverts' },
+    // Elle ouvre les yeux, encore sonnée ; regarde d'un côté, de l'autre ; puis comprend qu'elle est seule
+    { at: 1.75, look: [CRASH[0] + 5, 1.6, CRASH[1] + 1.5], expr: 'inquiet' }, { at: 2.35, look: [CRASH[0] - 1, 2.2, CRASH[1] + 6], expr: 'surprise' }, { at: 2.95, look: [CRASH[0] + 2, 5, CRASH[1] + 4], expr: 'peur' }, { at: 4.4, look: [CRASH[0] + 5, 1, CRASH[1] + 2] }] })],
   shots: [
     // 1. Gros plan : yeux fermés... ils s'ouvrent
     { at: 0, dur: 2.6, fov: 38, from: [atSeat(1.9, 1.35, 0.25), atSeat(0, 1.05)], to: [atSeat(1.6, 1.3, 0.2), atSeat(0, 1.05)] },
@@ -643,7 +653,10 @@ FILMS.reveil = {
 FILMS.secours = {
   players: 0, duration: 4.2, events: [], floor: groundY(CRASH[0] + 2, CRASH[1] + 1.5),
   jungle: { clear: JUNGLE_CLEAR, props: CRASH_PROPS },
-  setup: async ({ scene }) => { const p = await loadModel('avion'); p.scale.setScalar(0.6); scene.add(p); return { plane: p }; },
+  setup: async ({ scene }) => { const p = await loadModel('avion'); p.scale.setScalar(0.6); scene.add(p);
+    // Blanc un peu cassé : en plein soleil, il débordait en halo
+    p.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); o.material.color.multiplyScalar(0.62); } });
+    return { plane: p }; },
   update: (t, dt, { plane }) => {
     // Il survole la forêt en ligne droite, juste au-dessus des cimes, et passe à la verticale de l'endroit où elle est
     plane.position.set(CRASH[0] - 30 + t * 18, 27, CRASH[1] - 26);
@@ -651,7 +664,7 @@ FILMS.secours = {
     heli(plane, t);
   },
   cast: [{ model: 'perso_adulte_fille', color: JULIANE, x: CRASH[0] + 2, z: CRASH[1] + 1.5, yaw: 0.3, expr: 'peur',
-    script: [{ at: 0, face: [CRASH[0] + 3, CRASH[1] + 5] }, { at: 2.0, mood: 'main', expr: 'cri' }] }],
+    script: [{ at: 0, face: [CRASH[0] + 3, CRASH[1] + 5], look: [CRASH[0] - 2, 9, CRASH[1] + 7] }, { at: 1.7, mood: 'main', expr: 'espoir', talk: true, face: [CRASH[0] + 3, CRASH[1] + 5], look: [CRASH[0] + 3, 7, CRASH[1] + 8] }, { at: 3.1, expr: 'triste', talk: false, look: [CRASH[0] + 9, 7, CRASH[1] + 7], face: [CRASH[0] + 3, CRASH[1] + 5] }] }],
   shots: [
     // 1. Au-dessus de la canopée : l'avion de recherche file au ras des cimes, la forêt à perte de vue
     { at: 0, dur: 2, fov: 50, from: [[CRASH[0] - 18, 31, CRASH[1] + 8], [CRASH[0] - 30, 26.5, CRASH[1] - 26]], to: [[CRASH[0] - 8, 31, CRASH[1] + 8], [CRASH[0] + 6, 26.5, CRASH[1] - 26]] },
@@ -663,13 +676,14 @@ FILMS.secours = {
 // Plan 9 : SOUVENIR (lumière dorée) — quelques années plus tôt, son père lui montre la rivière : « suis l'eau »
 const PERE = [7.4, 20.2], PETITE = [8.3, 21.0];
 FILMS.souvenir = {
-  players: 0, duration: 8, events: [], floor: groundY(...PERE),
+  players: 0, duration: 8, events: [], floor: groundY,
   jungle: { clear: JUNGLE_CLEAR, mood: 'souvenir' },
   cast: [
-    { model: 'perso_adulte', color: '#8d6e3f', hair: '#3a2a1a', x: PERE[0], z: PERE[1], yaw: -1.6,
-      script: [{ at: 0, face: [3, 20] }, { at: 1.8, mood: 'montre', face: [3, 19] }, { at: 5.2, mood: 'calme', face: [4.2, 22.6] }] },
-    { model: 'perso_fille', color: '#ffd23f', x: PETITE[0], z: PETITE[1], yaw: -1.6,
-      script: [{ at: 0, face: PERE }, { at: 2.6, face: [3, 19.5] }, { at: 5.5, face: PERE }] },
+    { model: 'perso_adulte', color: '#8d6e3f', hair: '#4e3522', x: PERE[0], z: PERE[1], yaw: -1.6, expr: 'sourire',
+      // Il montre la rivière, puis se tourne vers elle pour lui donner son conseil
+      script: [{ at: 0, face: [3, 20], look: [2, 0.4, 20] }, { at: 1.8, mood: 'montre', face: [3, 19] }, { at: 3.1, talk: true, face: [3.6, 21.5], look: [PETITE[0], 0.95, PETITE[1]] }, { at: 5.2, mood: 'calme', expr: 'tendre', face: [4.2, 22.6] }, { at: 7.0, talk: false, expr: 'sourire', face: [4.2, 22.6] }] },
+    { model: 'perso_fille', color: '#ffd23f', x: PETITE[0], z: PETITE[1], yaw: -1.6, expr: 'sourire',
+      script: [{ at: 0, face: [5.5, 21.5], look: [PERE[0], 1.45, PERE[1]] }, { at: 2.4, expr: 'surprise', face: [3, 21], look: [2, 0.3, 19.5] }, { at: 3.6, expr: 'espoir', face: [4.5, 22], look: [PERE[0], 1.45, PERE[1]] }, { at: 6.0, expr: 'joie', face: [4.5, 22] }, { at: 6.7, nod: true, face: [4.5, 22] }] },
   ],
   shots: [
     // Depuis la rivière, au ras de l'eau (reflets) : le père et sa fille sur la berge, travelling avant lent
@@ -689,7 +703,7 @@ const wade = (z0, z1, t0, speed) => {
 FILMS.riviere = {
   players: 0, duration: 5.4, events: [], floor: BED,
   jungle: { clear: JUNGLE_CLEAR },
-  cast: [{ model: 'perso_adulte_fille', color: JULIANE, x: riverX(-4) + 0.6, z: -4, yaw: Math.PI, expr: 'peur', script: wade(-4, -16, 0, 1.1) }],
+  cast: [{ model: 'perso_adulte_fille', color: JULIANE, x: riverX(-4) + 0.6, z: -4, yaw: Math.PI, expr: 'epuise', script: [...wade(-4, -16, 0, 1.1), { at: 0.7, expr: 'determine' }, { at: 1.6, look: [riverX(-9) + 5, 1.5, -11] }, { at: 2.2, look: null }].sort((a, b) => a.at - b.at) }],
   shots: [
     // 1. Travelling latéral depuis la berge : elle avance dans l'eau, la forêt derrière
     { at: 0, dur: 2.7, fov: 44, from: [[riverX(-8) - 0.2, 1.0, -8], [riverX(-4) + 0.6, 0.7, -4]], to: [[riverX(-9.6) - 0.2, 1.0, -9.6], [riverX(-6.8) + 0.6, 0.7, -6.8]] },
@@ -707,7 +721,7 @@ FILMS.cabane = {
   players: 0, duration: 3.2, events: [], floor: BED,
   jungle: { clear: JUNGLE_CLEAR, props: HUT_PROPS },
   cast: [{ model: 'perso_adulte_fille', color: JULIANE, x: riverX(-31) + 0.5, z: -31, yaw: Math.PI, expr: 'peur',
-    script: [...wade(-31, -34, 0, 0.9), { at: 2.0, expr: 'normal', face: HUT }] }],
+    script: [...wade(-31, -34, 0, 0.9), { at: 0.9, look: [HUT[0], 1.4, HUT_Z] }, { at: 2.0, expr: 'espoir', face: HUT }] }],
   shots: [
     // Par-dessus son épaule : au détour de la rivière, la cabane apparaît dans la brume
     { at: 0, dur: 3.2, fov: 40, from: [[riverX(-26.5) - 0.9, 1.8, -26.3], [HUT[0] - 1.6, 1.3, HUT_Z]], to: [[riverX(-28.5) - 0.7, 1.7, -28.4], [HUT[0] - 1.6, 1.2, HUT_Z]] },
@@ -715,23 +729,23 @@ FILMS.cabane = {
 };
 // Tenue de bûcheron : chapeau de paille à large bord, hache à la main, bottes en caoutchouc.
 // Les accessoires sont accrochés à la tête et aux membres du modèle (ils suivent la marche), placés d'après leurs dimensions.
-function dressLumberjack(root, { hat = '#d8b36a', band = '#5a3a1e', boots = '#3b2a1e', axe: withAxe = true, hand: side = 'bras_d' } = {}) {
+function dressLumberjack(root, { hat = '#d8b36a', band = '#5a3a1e', boots = '#3b2a1e', hair = '#2b1d14', axe: withAxe = true, hand: side = 'bras_d' } = {}) {
   root.updateMatrixWorld(true);
   const pts = (o) => { const p = o.geometry.attributes.position, v = new THREE.Vector3(), out = [];
     for (let i = 0; i < p.count; i++) out.push(v.fromBufferAttribute(p, i).clone().applyMatrix4(o.matrixWorld)); return out; };
   const M = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.8, ...o });
   const put = (limb, mesh, worldPos) => { mesh.position.copy(limb.worldToLocal(worldPos.clone())); limb.add(mesh); mesh.traverse((m) => { m.castShadow = true; }); };
   // Chapeau : sur le haut de la tête
-  const head = root.getObjectByName('fixe');
+  const head = root.getObjectByName('tete') ?? root.getObjectByName('fixe');
   const hp = pts(head), top = Math.max(...hp.map((p) => p.y)), bottom = Math.min(...hp.map((p) => p.y));
   const cap = new THREE.Box3().setFromPoints(hp.filter((p) => p.y > top - (top - bottom) * 0.25));
   const c = cap.getCenter(new THREE.Vector3()), r = Math.max(cap.max.x - cap.min.x, cap.max.z - cap.min.z) / 2;
   const h = new THREE.Group();
   const straw = M(hat);
   const brim = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.55, r * 1.6, r * 0.07, 48), straw);
-  const crown = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.72, r * 0.86, r * 0.55, 40), straw);
+  const crown = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.88, r * 1.02, r * 0.62, 40), straw);
   crown.position.y = r * 0.28;
-  const rib = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.87, r * 0.87, r * 0.14, 40), M(band));
+  const rib = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.02, r * 1.03, r * 0.14, 40), M(band));
   rib.position.y = r * 0.1;
   h.add(brim, crown, rib);
   h.rotation.x = -0.12;
@@ -749,11 +763,17 @@ function dressLumberjack(root, { hat = '#d8b36a', band = '#5a3a1e', boots = '#3b
     }
     p.needsUpdate = true;
   };
-  const teinte = root.getObjectByName('teinte');
+  const teinte = root.getObjectByName('tete_teinte') ?? root.getObjectByName('teinte');
   // Seuil = le plus grand vide en hauteur entre le haut du t-shirt (col) et le bas du bandeau
   const ty = pts(teinte).map((q) => q.y).sort((x, y) => x - y);
   let cut = 0, gap = 0;
   for (let i = 1; i < ty.length; i++) if (ty[i] - ty[i - 1] > gap) { gap = ty[i] - ty[i - 1]; cut = (ty[i] + ty[i - 1]) / 2; }
+  // Cheveux à la place du bandeau : sans eux, on voyait le jour entre la tête et le chapeau
+  const bb0 = new THREE.Box3().setFromPoints(pts(teinte).filter((q) => q.y > cut)), bs = bb0.getSize(new THREE.Vector3());
+  const under = new THREE.Mesh(new THREE.CylinderGeometry(0.47, 0.47, 1, 40), M(hair));
+  under.scale.set(Math.min(bs.x, r * 2) * 1.04, bs.y * 1.25, Math.min(bs.z, r * 2) * 1.09);
+  put(head, under, bb0.getCenter(new THREE.Vector3()));
+  if (teinte.name === 'tete_teinte') { cut = -1; const b = new THREE.Box3().setFromPoints(pts(teinte).filter((q) => Math.abs(q.x) < r * 1.1)); b.getSize(bs); b.getCenter(bb0.min); bb0.max.copy(bb0.min); teinte.visible = false; }
   hideInside(teinte, (v) => v.y > cut);
   hideInside(head, (v, col, i) => col && col.getX(i) > 0.45 && col.getY(i) > 0.2 && col.getY(i) < col.getX(i) * 0.8 && col.getZ(i) < 0.12 && v.y > cut);
   // Hache à la main : manche en bois, fer gris, tenue vers le sol
@@ -783,14 +803,14 @@ function dressLumberjack(root, { hat = '#d8b36a', band = '#5a3a1e', boots = '#3b
 }
 const MEET = [riverX(-38) + RIVER_W + 0.9, -36.8];
 FILMS.sauvee = {
-  players: 0, duration: 5.4, events: [], floor: groundY(...MEET),
+  players: 0, duration: 5.4, events: [], floor: groundY,
   jungle: { clear: JUNGLE_CLEAR, props: HUT_PROPS },
   cast: [
-    { model: 'perso_adulte_fille', color: JULIANE, x: MEET[0], z: MEET[1], yaw: 1.2, script: [{ at: 0, sit: 'sol', expr: 'peur', face: [HUT[0], HUT_Z] }, { at: 2.8, expr: 'normal' }] },
-    { model: 'perso_adulte', color: '#b03a2e', hair: '#1a1410', dress: (r) => dressLumberjack(r, { axe: false }), x: HUT[0] - 0.6, z: HUT_Z - 2.9,   // sort de derrière la cabane (jamais sous le plancher)
-      script: [{ at: 0.3, to: [HUT[0] - 2.7, HUT_Z - 1.6], speed: 1.8 }, { at: 1.5, to: [HUT[0] - 2.6, HUT_Z + 1.0], speed: 1.8 }, { at: 2.5, to: [MEET[0] + 1.0, MEET[1] - 1.0], speed: 1.4 }, { at: 3.4, mood: 'montre', face: MEET }] },
+    { model: 'perso_adulte_fille', color: JULIANE, x: MEET[0], z: MEET[1], yaw: 1.2, script: [{ at: 0, sit: 'sol', expr: 'epuise', face: [HUT[0], HUT_Z] }, { at: 1.0, expr: 'surprise', look: [HUT[0] - 2.6, 1.4, HUT_Z + 0.5] }, { at: 2.7, expr: 'espoir', look: [MEET[0] + 1.0, 1.5, MEET[1] - 1.0] }, { at: 3.6, expr: 'soulage' }] },
+    { model: 'perso_adulte', color: '#b03a2e', hair: '#5c3e2a', dress: (r) => dressLumberjack(r, { axe: false, hair: '#5c3e2a' }), x: HUT[0] - 0.6, z: HUT_Z - 2.9,   // sort de derrière la cabane (jamais sous le plancher)
+      script: [{ at: 0.3, to: [HUT[0] - 2.7, HUT_Z - 1.6], speed: 1.8 }, { at: 1.5, to: [HUT[0] - 2.6, HUT_Z + 1.0], speed: 1.8 }, { at: 2.5, to: [MEET[0] + 1.0, MEET[1] - 1.0], speed: 1.4 }, { at: 2.6, expr: 'tendre', look: [MEET[0], 0.8, MEET[1]] }, { at: 3.4, mood: 'montre', face: MEET, talk: true }] },
     { model: 'perso_adulte', color: '#3d6b3a', hair: '#2b1d14', dress: (r) => dressLumberjack(r, { hat: '#c9a25a', band: '#8a2a1e' }), x: HUT[0] - 0.4, z: HUT_Z + 2.7,
-      script: [{ at: 0.6, to: [MEET[0] + 1.6, MEET[1] + 0.3], speed: 1.4 }, { at: 3.6, face: MEET }] },
+      script: [{ at: 0.6, to: [MEET[0] + 1.6, MEET[1] + 0.3], speed: 1.4 }, { at: 0.7, expr: 'surprise', look: [MEET[0], 0.8, MEET[1]] }, { at: 2.4, expr: 'tendre' }, { at: 3.6, face: MEET }] },
   ],
   shots: [
     // Plan large de côté : la cabane, les deux bûcherons qui accourent vers elle
@@ -834,14 +854,24 @@ function buildStation(scene) {
   return g;
 }
 FILMS.fin = {
-  players: 0, duration: 8, events: [], floor: groundY(...TODAY),
+  players: 0, duration: 8, events: [], floor: groundY,
   jungle: { clear: [...JUNGLE_CLEAR, [TODAY[0] - 2, TODAY[1] + 3, 6.5], [STATION[0], STATION[1], 5.5]] },
   setup: ({ scene }) => { buildStation(scene); return {}; },
-  cast: [{ model: 'perso_adulte_fille_lunettes', color: '#4f7a3a', hair: '#c9c9c9', x: TODAY[0], z: TODAY[1], yaw: -0.9,
-    script: [{ at: 0, face: [TODAY[0] - 3, TODAY[1] + 2.5] }] }],
+  cast: [{ model: 'perso_adulte_fille_lunettes', color: '#4f7a3a', hair: '#c4c4c0', x: TODAY[0], z: TODAY[1], yaw: -0.9,
+    expr: 'tendre', script: [{ at: 0, face: [TODAY[0] - 3, TODAY[1] + 2.5], look: [TODAY[0] - 5, 2.4, TODAY[1] - 1] }, { at: 1.1, expr: 'sourire', look: 'cam', face: [TODAY[0] - 3, TODAY[1] + 2.5] }, { at: 2.3, expr: 'joie' }, { at: 4.2, look: [TODAY[0] - 4, 1, TODAY[1] + 6] }] }],
   shots: [
     // Elle, souriante, devant sa station de recherche ; la caméra monte au-dessus des arbres jusqu'à voir la forêt immense
     { at: 0, dur: 3, fov: 44, from: [[TODAY[0] - 3.2, 1.35, TODAY[1] + 2.8], [TODAY[0] + 0.6, 1.3, TODAY[1] - 0.4]], to: [[TODAY[0] - 2.9, 1.4, TODAY[1] + 2.5], [TODAY[0] + 0.6, 1.3, TODAY[1] - 0.4]] },
     { at: 3, dur: 5, fov: 50, from: [[TODAY[0] - 3.5, 2.5, TODAY[1] + 3.2], [TODAY[0] + 1.5, 1.2, TODAY[1] - 1.5]], to: [[TODAY[0] - 5, 24, TODAY[1] + 9], [TODAY[0] + 1.5, 0, TODAY[1] - 4]] },
   ],
+};
+
+// Planche de contrôle des visages : ?cine=visages (toutes les expressions de face.js, en gros plan)
+const PLANCHE = ['normal', 'joie', 'sourire', 'tendre', 'peur', 'cri', 'surprise', 'inquiet', 'triste', 'epuise', 'determine', 'espoir', 'soulage', 'dort'];
+FILMS.visages = {
+  players: 0, duration: 9, events: [], floor: 0,
+  storm: { calm: true, seats: false, flow: [0, 0, -14] },
+  cast: [...PLANCHE.map((e, i) => ({ model: 'perso_adulte_fille', color: JULIANE, x: (i % 3 - 1) * 1.12, z: Math.floor(i / 3) * 0.75, yaw: 0, expr: e, eyes: e === 'dort' ? 'fermes' : undefined, lift: Math.floor(i / 3) * -0.98 })),
+    { model: 'perso_adulte', color: '#8d6e3f', hair: '#4e3522', x: 1.12, z: 3, yaw: 0, expr: 'sourire', lift: -3.92 }],
+  shots: [{ at: 0, dur: 9, fov: 24, from: [[0, -0.7, 16], [0, -0.7, 0]], to: [[0, -0.7, 16], [0, -0.7, 0]] }],
 };

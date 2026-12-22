@@ -45,7 +45,7 @@ const powers = createPowers({ scene, players, toasts, banner }); // bouclier, no
 const survival = createSurvival({ players, boards, banner, send: (msg) => net.send(msg) });
 
 const cinema = cineName
-  ? createCinema({ name: cineName, record: params.has('rec'), renderer, scene, camera, players, disasters, sea, volcano })
+  ? createCinema({ name: cineName, record: params.has('rec'), renderer, composer, scene, camera, players, disasters, sea, volcano })
   : null;
 
 let simPanel = null; // panneau touches + FPS, seulement en mode simulation
@@ -76,7 +76,7 @@ renderer.setAnimationLoop(() => {
   volcano.userData.update(t);
   players.update(t);
   cinema?.update(t); // place la caméra du plan en cours
-  composer.render();
+  if (!cinema?.skipRender()) composer.render();
   // Pseudos par-dessus l'image finale (pas en mode cinéma)
   if (!cinema) {
     renderer.autoClear = false;

@@ -214,6 +214,11 @@ export function cloudTexture(seed) {
     x.fillStyle = g;
     x.fillRect(0, 0, 256, 256);
   }
+  // Bords fondus : sans ça, le nuage était coupé net au bord de l'image (lignes droites dans le ciel et la brume)
+  x.globalCompositeOperation = 'destination-in';
+  const edge = x.createRadialGradient(128, 128, 50, 128, 128, 127);
+  edge.addColorStop(0, 'rgba(0,0,0,1)'); edge.addColorStop(0.5, 'rgba(0,0,0,0.6)'); edge.addColorStop(1, 'rgba(0,0,0,0)');
+  x.fillStyle = edge; x.fillRect(0, 0, 256, 256);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
@@ -257,7 +262,7 @@ function jungleTexture() {
   const river = [];
   for (let k = 0; k <= 60; k++) {
     const t = k / 60;
-    river.push([S * (0.5 + 0.22 * Math.sin(t * 9) + 0.08 * Math.sin(t * 23)), S * t]);
+    river.push([S * (0.5 + 0.2 * Math.sin(t * Math.PI * 2) + 0.08 * Math.sin(t * Math.PI * 8 + 0.6)), S * t]);   // se raccorde d'une tuile à l'autre
   }
   for (const [w, col] of [[26, '#2c3a22'], [17, '#6e5a3a'], [8, '#8a7a5c']]) {
     x.strokeStyle = col; x.lineWidth = w;

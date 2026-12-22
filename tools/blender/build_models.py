@@ -539,15 +539,18 @@ def save_volcano(volcano, mat):
 
 
 # ---------------------------------------------------------------- Naufragé
-def build_perso(fille=False, adulte=False, expr=None, capture=False, lunettes=False):
+def build_perso(fille=False, adulte=False, expr=None, capture=False, lunettes=False, film=False):
     """Perso du jeu. Variantes des vidéos : fille=True ajoute une queue de cheval,
     adulte=True change les proportions (tête plus petite, buste et jambes plus longs).
     Le visage porte 3 formes de morphing (shape keys -> morph targets Three.js), mélangées en douceur
     par le mode cinéma : 'peur' (bouche en O, sourcils inquiets, petites pupilles, goutte de sueur),
     'cri' (grande bouche ovale avec la langue) et 'cligne' (yeux fermés).
     expr + capture=True : ne construit que les sommets de la partie « fixe » pour cette expression
-    (même nombre de sommets que le visage neutre)."""
-    if not capture:
+    (même nombre de sommets que le visage neutre).
+    film=True : version des vidéos (cine_*.glb). La tête est un objet séparé (« tete » + « tete_teinte ») qui tourne
+    sur le cou, sans yeux ni bouche ni sourcils : ils sont dessinés et animés par src/cinema/face.js."""
+    keys = {}
+    if not capture and not film:
         keys = {e: build_perso(fille, adulte, e, capture=True, lunettes=lunettes) for e in ('peur', 'cri', 'cligne')}
     peur = expr in ('peur', 'cri')
     blink = expr == 'cligne'
@@ -573,7 +576,10 @@ def build_perso(fille=False, adulte=False, expr=None, capture=False, lunettes=Fa
 
     # Profils en millièmes d'unité, dans le repère Y-haut de Three.js.
     # Chaque ligne donne hauteur, rayons X/Z puis décalages X/Z éventuels.
-    def loft(name, sides, rows, palette, transform=None, paint=None, angles=None, trim=None):
+    # hairs (films) : nombre de cheveux peints autour de la forme. On note pour chaque sommet sa place (tour 0-1, longueur 0-1,
+    # nombre) ; l'image finale les dessine avec src/cinema/hair.js
+    comb = {}
+    def loft(name, sides, rows, palette, transform=None, paint=None, angles=None, trim=None, hairs=0, only=None):
         verts, faces, colors = parts[name]
         prev = []
         for i, (y, rx, rz, *offset) in enumerate(rows):
@@ -583,6 +589,8 @@ def build_perso(fille=False, adulte=False, expr=None, capture=False, lunettes=Fa
             for j in range(sides if rx else 1):
                 a = angles(y, j) if angles else math.tau * j / sides
                 p = Vector((x + rx * math.sin(a), y, z + rz * math.cos(a)))
+                if film and hairs and (only is None or only(p, a)):
+                    comb[len(verts)] = ((a / math.tau) % 1 if rx else None, i / (len(rows) - 1), hairs)
                 ring.append(len(verts))
                 verts.append(transform(p) if transform else p)
                 colors.append(paint(p, col, a) if paint else col)
@@ -604,26 +612,35 @@ def build_perso(fille=False, adulte=False, expr=None, capture=False, lunettes=Fa
 
     # La tête est construite autour de son centre puis relevée vers la caméra.
     # Les joues rosissent sous les yeux et les cheveux enveloppent la nuque.
-    HEAD, FACE = 44, 12   # côtés de la tête ; pas angulaires sur le visage (le reste = cheveux de la nuque)
+    HEAD, FACE = (72, 20) if film else (44, 12)   # côtés de la tête ; pas angulaires sur le visage (le reste = cheveux de la nuque)
     def hairline(y, j):
         # Deux sommets proches à chaque tempe pour une limite de couleur nette.
         half = HEAD // 2
         side = min(j, HEAD-j)
-        edge = math.radians(69 + max(0, -y-53)*.48 - 7*math.exp(-((y+47)/24)**2))
+        edge = math.radians(69 + max(0, -y-53)*.48 - (0 if film else 7)*math.exp(-((y+47)/24)**2))
         a = edge * side/FACE if side <= FACE else edge + .018 + (math.pi-edge-.018)*(side-FACE-1)/(half-FACE-1)
         return a if j < half else -a
 
+    ROWS_Y = [-180, -172, -162, -149, -134, -118, -103, -87, -50, 0, 34, 64]
     def complexion(p, col, a):
+        if film:   # même dégradé de peau, prolongé sur le front (qui monte sous les cheveux)
+            k = next((i for i in range(1, 12) if p.y <= ROWS_Y[i]), 11)
+            col = mix(*skin, min(1, (k - 1 + (p.y - ROWS_Y[k-1]) / (ROWS_Y[k] - ROWS_Y[k-1])) / 11))
         if abs(a) > hairline(p.y, FACE) + .009:
             return mix(*hair, (p.y + 175) / 340)
         blush = math.exp(-((abs(p.x)-128)/39)**2 - ((p.y+64)/32)**2)
-        return mix(col, lin('ff604d'), .9 * blush) * (1 - .27*smooth(0, 60, p.y))
+        return mix(col, lin('ff604d'), (.62 if film else .9) * blush) * (1 - (.22*smooth(45, 100, p.y) if film and fille else .27*smooth(0, 60, p.y)))
 
     loft('fixe', HEAD, [
         (-180, 0, 0), (-172, 81, 74), (-162, 115, 99), (-149, 143, 124), (-134, 163, 139),
         (-118, 178, 150), (-103, 189, 161), (-87, 196, 169), (-50, 206, 181), (0, 209, 184),
         (34, 206, 181), (64, 199, 175)
-    ], skin, paint=complexion, angles=hairline)
+    ] + ([(92, 189, 166), (120, 168, 147), (146, 128, 112), (164, 70, 62), (170, 0, 0)] if film else []), skin, paint=complexion, angles=hairline,
+        hairs=96, only=lambda p, a: abs(a) > hairline(p.y, FACE) + .009)
+    if film:   # petit nez rond
+        loft('fixe', 20, [(18*math.sin(math.radians(g)), 18.5*math.cos(math.radians(g)), 15*math.cos(math.radians(g))) for g in range(-90, 91, 18)],
+             skin, lambda p: Vector((p.x, -78 + p.z + .25*p.y, 176 + p.y)),
+             paint=lambda p, col, a: mix(lin('f79a62'), lin('ffbf86'), smooth(-8, 18, p.y)))
     for s in (-1, 1):
         loft('fixe', 14, [
             (-23, 0, 0), (-8, 34, 35), (13, 43, 44), (32, 40, 41), (44, 32, 33), (50, 0, 0)
@@ -636,23 +653,85 @@ def build_perso(fille=False, adulte=False, expr=None, capture=False, lunettes=Fa
         scale = 1 + .027*math.sin(phase)
         return Vector((p.x*scale, p.y + 3*math.sin(phase), p.z*scale))
 
-    loft('fixe', 30, [
+    if not (film and fille): loft('fixe', 30, [
         (78, 196, 170), (129, 194, 169), (145, 183, 158, -3, 0),
         (157, 165, 141, -6, 0), (171, 140, 118, -10, 0), (181, 108, 91, -15, 0), (189, 60, 50, -24, 0), (193, 0, 0, -33, 0)
-    ], hair, wave, lambda p, col, a: col * (.92 + .26*math.sin(5*a + .019*p.y)))
+    ], hair, wave, lambda p, col, a: col * (.92 + .26*math.sin(5*a + .019*p.y)), hairs=88)
     # Mèches en pointe du garçon ; la fille a une frange douce à la place (plus bas)
     locks = [] if fille else [(-50, 65, 213, 94), (72, 81, 198, 76)]
     for x, z, h, width in locks:
         loft('fixe', 12, [
             (118, width, 69, x+14, z), (h-43, width, 68, x, z+6),
             (h-13, width*.76, 51, x-33, z+5), (h, 0, 0, x-104, z-8)
-        ], (lin('55221c'), lin('b35b28')))
+        ], (lin('55221c'), lin('b35b28')), hairs=32)
 
     # Bandeau légèrement de biais, avec deux pans noués sur le côté.
     def slant(p):
         return Vector((p.x, p.y - .055*p.x, p.z))
 
-    if fille:
+    if fille and film:
+        # Coiffure des vidéos : calotte lisse, raie sur le côté, grandes mèches balayées sur le front, longs cheveux
+        def shell(az, y, lift=0):
+            k = math.sqrt(max(0, 1 - ((y - 30) / 168)**2)) if y > 30 else 1
+            return Vector(((213*k + lift) * math.sin(az), y + lift * (1 - k) * .8, (190*k + lift) * math.cos(az)))
+        def cap(p):
+            front = smooth(.15, .85, math.cos(math.atan2(p.x, p.z)))
+            low = 1 - min(1, max(0, (p.y - 30) / 168))
+            groove = 1 + .012 * math.sin(11 * math.atan2(p.x, p.z))
+            return Vector((p.x * groove, p.y + front * low * 62, p.z * groove))
+        loft('fixe', 56, [(22, 196, 172), (24, 208, 185)] + [
+            (30 + 168*math.sin(math.radians(g)), 213*math.cos(math.radians(g)), 190*math.cos(math.radians(g))) for g in range(0, 90, 10)] + [(198, 0, 0)],
+            hair, cap, lambda p, col, a: col * (.86 + .2 * math.sin(11 * a)), hairs=92)
+        def strand(az0, y0, az1, y1, width, thick=15, lift=5, sag=0.0, steps=16, sides=10, tone=1.0):
+            verts, faces, colors = parts['fixe']
+            path = []
+            for i in range(steps + 1):
+                t = i / steps
+                az = az0 + (az1 - az0) * (t * .55 + .45 * smooth(0, 1, t))
+                y = y0 + (y1 - y0) * (t**1.6) + sag * math.sin(math.pi * t)
+                path.append(shell(math.radians(az), y, lift + 9 * math.sin(math.pi * min(1, t * 1.1))))
+            prev = None
+            for i, c in enumerate(path):
+                t = i / steps
+                T = (path[min(steps, i + 1)] - path[max(0, i - 1)]).normalized()
+                N = Vector((c.x / 213**2, max(0, c.y - 30) / 168**2, c.z / 190**2)).normalized()
+                W = T.cross(N).normalized(); N = W.cross(T).normalized()
+                w = max(.02, (math.sin(math.pi * min(1, .12 + t * .88)) ** .55)) * (1 - .35 * t)
+                ring = []
+                for j in range(sides):
+                    a = math.tau * j / sides
+                    comb[len(verts)] = (j / sides, t, 16)
+                    ring.append(len(verts))
+                    verts.append(c + W * (width * w * math.cos(a)) + N * (thick * w * math.sin(a)))
+                    colors.append(mix(*hair, .25 + .6 * math.sin(math.pi * t) + .15 * math.sin(a)) * tone * (.9 + .16 * math.cos(3 * a)))
+                if prev:
+                    for j in range(sides):
+                        k = (j + 1) % sides
+                        faces.append((prev[j], prev[k], ring[k], ring[j]))
+                prev = ring
+        def souple(rows, n=4):
+            # Profil arrondi : points intermédiaires entre les hauteurs (courbe de Catmull-Rom)
+            out = []
+            for i in range(len(rows) - 1):
+                p = [rows[max(0, i-1)], rows[i], rows[i+1], rows[min(len(rows)-1, i+2)]]
+                for q in range(n):
+                    t = q / n
+                    v = [.5*(2*b + (c-a)*t + (2*a-5*b+4*c-d)*t*t + (3*b-a-3*c+d)*t**3) for a, b, c, d in zip(*p)]
+                    v[1], v[2] = max(0, v[1]), max(0, v[2]); out.append(tuple(v))
+            return out + [rows[-1]]
+        PART = -24   # raie (degrés, à sa droite)
+        for az1, y1, w, th, tone in [(88, 4, 40, 17, .92), (76, 30, 40, 18, 1.06), (60, 52, 36, 18, .97), (42, 68, 30, 16, 1.1)]:
+            strand(PART + 2, 176, az1, y1, w, th, tone=tone)
+        for az1, y1, w, th, tone in [(-90, 2, 34, 16, .94), (-74, 34, 32, 17, 1.07)]:
+            strand(PART - 2, 176, az1, y1, w, th, tone=tone)
+        # Longs cheveux de chaque côté : trois mèches souples qui se recouvrent
+        for sx in (-1, 1):
+            for dz, w0, y_end, tone in [(-14, 26, -212, 1.06), (-52, 38, -236, .92), (-96, 40, -226, 1.0)]:
+                loft('fixe', 20, souple([
+                    (96, 0, 0, sx*168, dz), (74, w0*.8, w0, sx*184, dz), (10, w0*.95, w0*1.15, sx*200, dz-4),
+                    (-70, w0*.95, w0*1.1, sx*204, dz-6), (-140, w0*.8, w0*.95, sx*194, dz-6), (y_end+28, w0*.45, w0*.55, sx*180, dz-2), (y_end, 0, 0, sx*170, dz+2)
+                ]), hair, paint=lambda p, col, a, tone=tone: col * tone * (.92 + .14 * math.sin(3 * a)), hairs=24)
+    if fille and not film:
         # Couronne de cheveux qui recouvre la place du bandeau (sinon une bande sombre apparaît)
         loft('fixe', 28, [
             (30, 0, 0), (34, 214, 190), (60, 216, 192), (96, 206, 182), (118, 190, 166), (124, 0, 0)
@@ -692,7 +771,7 @@ def build_perso(fille=False, adulte=False, expr=None, capture=False, lunettes=Fa
     loft('fixe', 10, [(-12, 49, 49), (6, 55, 55), (24, 0, 0)], gold, pin)
 
     # Yeux bombés orientés suivant la courbure du visage.
-    for s in (-1, 1):
+    for s in () if film else (-1, 1):
         def eye(p):
             if blink:
                 p = Vector((p.x, p.y * .2 - 8, p.z * .05 - 6))   # œil écrasé et rentré sous la peau : il cligne (la paupière est tracée à part)
@@ -758,7 +837,7 @@ def build_perso(fille=False, adulte=False, expr=None, capture=False, lunettes=Fa
             return x, y, face_z(x, y, 1)
         y = -112 + 16*t*t + edge*(6 - 4*t**4)
         return 34*t, y, 153 + .61*(y+118) - 2.6*t*t
-    features = list(ribbon(16, smile, (lin('431420'), lin('691d25'))))
+    features = [] if film else list(ribbon(16, smile, (lin('431420'), lin('691d25'))))
 
     def tongue(t, edge):       # langue rose au fond de la bouche, seulement dans le cri
         if expr != 'cri':
@@ -766,7 +845,7 @@ def build_perso(fille=False, adulte=False, expr=None, capture=False, lunettes=Fa
         x = 15*t
         y = (-131 - 2*t*t) if edge > 0 else (-133 - 13*math.sqrt(max(0, 1 - t*t)))
         return x, y, face_z(x, y, 5)
-    features.extend(ribbon(10, tongue, (lin('c8445e'), lin('e0687e'))))
+    if not film: features.extend(ribbon(10, tongue, (lin('c8445e'), lin('e0687e'))))
 
     def drop(t, edge):         # goutte de sueur près de l'œil (code de dessin animé : il a peur)
         v = (t + 1) / 2                               # 0 = pointe en haut, 1 = bas arrondi
@@ -775,8 +854,8 @@ def build_perso(fille=False, adulte=False, expr=None, capture=False, lunettes=Fa
         x = 146 + edge * w * k
         y = -23 + (31 - 62 * v) * k
         return x, y, (185 - .14*y) * math.sqrt(max(0, 1 - (x/205)**2)) + (4 if peur else -3)
-    features.extend(ribbon(14, drop, (lin('9fe6ff'), lin('e8fbff'))))
-    for s in (-1, 1):
+    if not film: features.extend(ribbon(14, drop, (lin('9fe6ff'), lin('e8fbff'))))
+    for s in () if film else (-1, 1):
         def brow(t, edge):
             x = 81 + 30*t
             if peur:   # sourcils inquiets : le bout intérieur remonte
@@ -810,7 +889,7 @@ def build_perso(fille=False, adulte=False, expr=None, capture=False, lunettes=Fa
             (150, 0, 0, 0, -178), (140, 62, 54, 0, -212), (100, 80, 66, 0, -268),
             (35, 74, 62, 0, -305), (-35, 60, 52, 0, -312), (-105, 42, 38, 0, -292),
             (-160, 0, 0, 0, -265)
-        ], hair, paint=lambda p, col, a: col * (.88 + .24 * math.sin(4 * a)))
+        ], hair, paint=lambda p, col, a: col * (.88 + .24 * math.sin(4 * a)), hairs=36)
         loft('teinte', 12, [
             (168, 0, 0, 0, -186), (162, 58, 50, 0, -198), (138, 62, 54, 0, -214), (128, 0, 0, 0, -222)
         ], cotton)
@@ -824,6 +903,13 @@ def build_perso(fille=False, adulte=False, expr=None, capture=False, lunettes=Fa
     rise = 800 - max(p.y for p in head)
     for v in head:
         v.y += rise
+    if film:   # la tête devient un objet à part, qui pivote sur le cou
+        print('RISE', fille, round(rise, 3))
+        for part_name in ('fixe', 'teinte'):
+            new = 'tete' if part_name == 'fixe' else 'tete_teinte'
+            parts[new] = parts[part_name]; parts[part_name] = ([], [], [])
+            bands[new] = {}; pivots[new] = Vector((0, 450, 0))
+        verts, faces, colors = parts['fixe']
 
     # T-shirt et bas du short. Les manches restent sur les épaules.
     loft('teinte', 14, [
@@ -922,9 +1008,21 @@ def build_perso(fille=False, adulte=False, expr=None, capture=False, lunettes=Fa
     for name, (verts, faces, colors) in parts.items():
         pivot = pivots[name]
         local = [B(*((p-pivot) * .001)) for p in verts]
-        material = {'teinte': tint, 'fixe': body}.get(name, fixed)
+        if not verts: continue
+        material = {'teinte': tint, 'tete_teinte': tint, 'fixe': body}.get(name, fixed)
         ob = make_object(name, local, faces, colors, material)
         fix_normals(ob)
+        if name == 'tete':
+            layer = ob.data.uv_layers.new(name='Cheveux')
+            for face in ob.data.polygons:
+                info = [comb.get(ob.data.loops[l].vertex_index) for l in face.loop_indices]
+                turns = [c[0] for c in info if c and c[0] is not None]
+                wrap = turns and max(turns) - min(turns) > .5                       # face à cheval sur le raccord du tour
+                turns = [q + 1 if wrap and q < .5 else q for q in turns]
+                for l, c in zip(face.loop_indices, info):
+                    if not c: layer.data[l].uv = (0, 0); continue
+                    q = sum(turns) / len(turns) if c[0] is None else c[0] + 1 if wrap and c[0] < .5 else c[0]
+                    layer.data[l].uv = (q, c[2] + c[1] * .99)
         if name == 'fixe':
             for i in features + list(strap_faces):
                 face = ob.data.polygons[i]
@@ -935,13 +1033,13 @@ def build_perso(fille=False, adulte=False, expr=None, capture=False, lunettes=Fa
                     face.flip()
             ob.data.update()
             # Formes de morphing du visage (mêmes sommets, positions différentes)
-            ob.shape_key_add(name='Basis')
+            if keys: ob.shape_key_add(name='Basis')
             for e, co in keys.items():
                 assert len(co) == len(ob.data.vertices), (e, len(co), len(ob.data.vertices))
                 key = ob.shape_key_add(name=e, from_mix=False)
                 for i, c in enumerate(co):
                     key.data[i].co = c
-            face_keys = ob.data.shape_keys.key_blocks
+            if keys: face_keys = ob.data.shape_keys.key_blocks
         if bands[name]:
             mesh = ob.data
             attrs = mesh.color_attributes
@@ -959,9 +1057,10 @@ def build_perso(fille=False, adulte=False, expr=None, capture=False, lunettes=Fa
         print(name, count, 'triangles')
         total += count
     print('PERSO triangles :', total)
-    assert lunettes or total < 5000  # limite du CLAUDE.md (relevée le 20/12/2026) ; la variante à lunettes ne sert qu'aux vidéos
-    export(root, 'perso' + ('_adulte' if adulte else '') + ('_fille' if fille else '') + ('_lunettes' if lunettes else '') + '.glb')
+    assert film or lunettes or total < 5000  # limite du CLAUDE.md (relevée le 20/12/2026) ; la variante à lunettes ne sert qu'aux vidéos
+    export(root, ('cine' if film else 'perso') + ('_adulte' if adulte else '') + ('_fille' if fille else '') + ('_lunettes' if lunettes else '') + '.glb')
 
+    if film: return
     # Studio de prévisualisation uniquement, après export.
     for mat in (body, fixed, tint):
         tree = mat.node_tree
@@ -2388,6 +2487,9 @@ elif '--fille' in sys.argv:        # variantes des vidéos : fille (queue de che
     build_perso(fille=True, adulte=True)
 elif '--lunettes' in sys.argv:     # Juliane aujourd'hui (vidéo) : adulte, queue de cheval, lunettes
     build_perso(fille=True, adulte=True, lunettes=True)
+elif '--cine' in sys.argv:         # têtes des vidéos (visage animé par src/cinema/face.js), sans toucher aux persos du jeu
+    for fi, ad, lu in [(False, False, False), (True, False, False), (False, True, False), (True, True, False), (True, True, True)]:
+        build_perso(fille=fi, adulte=ad, lunettes=lu, film=True)
 elif '--classe' in sys.argv:       # salle de classe de Tilly (vidéos)
     build_classroom()
     build_desk()

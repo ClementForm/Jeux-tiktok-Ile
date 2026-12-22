@@ -64,7 +64,7 @@ export const CONFIG = {
   camera: { fov: 40, position: [0, 30, 46], target: [0, 0, -2] },
 
   // Modèles .glb présents dans public/models/ (les autres sont générés en code)
-  glbModels: ['palmier', 'rocher', 'volcan', 'perso', 'requin',
+  glbModels: ['cine', 'cine_fille', 'cine_adulte', 'cine_adulte_fille', 'cine_adulte_fille_lunettes', 'palmier', 'rocher', 'volcan', 'perso', 'requin',
     'hotel', 'parasol', 'parasol2', 'transat', 'bateau', 'colline', 'perso_fille', 'perso_adulte', 'perso_adulte_fille', 'classe', 'pupitre', 'sieges', 'cabine', 'avion', 'arbre_jungle', 'arbre_jungle2', 'fougere', 'bananier', 'cabane', 'pirogue', 'perso_adulte_fille_lunettes'], // à partir d'hotel : vidéos (mode cinéma)
 
   // Joueurs
